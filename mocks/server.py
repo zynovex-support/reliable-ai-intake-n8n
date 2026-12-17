@@ -5,6 +5,7 @@ Three HTTP servers run in one process:
 * LLM      (default port 9001): OpenAI-compatible ``POST /v1/chat/completions``
 * Sheets   (default port 9002): Google Sheets API v4 ``values.get`` / ``values.append``
 * HubSpot  (default port 9003): CRM v3 contacts ``search`` / ``create`` / ``update``
+* Telegram (default port 9004): Bot API ``sendMessage`` and friends (approval messages)
 
 Every server also exposes a small control API used by the test suite:
 
@@ -12,7 +13,7 @@ Every server also exposes a small control API used by the test suite:
 * ``POST /_reset``    clear log, stored data and scripted faults
 * ``POST /_control``  script faults (see each mock class for the accepted shape)
 * ``GET  /_state``    current stored data (sheet rows, contacts)
-* ``POST /_alerts``   alert webhook sink (``GET /_alerts`` lists deliveries)
+* ``POST /_sink/<name>``  generic webhook sink, e.g. alerts or approval requests (``GET`` lists them)
 """
 
 from __future__ import annotations
@@ -51,12 +52,12 @@ class Mock:
             self.queue: list[dict[str, Any]] = []
             # Sticky fault applied when no queued fault matches (None = behave normally).
             self.default: dict[str, Any] | None = None
-            # Alert webhook deliveries (any mock can act as the ALERT_WEBHOOK_URL sink).
-            self.alerts: list[Any] = []
+            # Webhook deliveries by sink name (alerts, approval requests, ...).
+            self.sinks: dict[str, list[Any]] = {}
             self.reset_state()
 
     def reset_state(self) -> None:
-        pass
+        self.mode = "static"
 
     def control(self, body: dict[str, Any]) -> dict[str, Any]:
         with LOCK:
@@ -64,15 +65,27 @@ class Mock:
                 self.queue = list(body["queue"])
             if "default" in body:
                 self.default = body["default"]
+            if "mode" in body:
+                self.mode = body["mode"]
             return {"queue": self.queue, "default": self.default}
 
-    def next_fault(self, **match: Any) -> dict[str, Any] | None:
-        """Pop the first queued fault whose optional filters match this request."""
+    def next_fault(self, explicit: bool = False, **match: Any) -> dict[str, Any] | None:
+        """Pop the first queued fault whose filters match this request.
+
+        A fault without a filter matches any request, unless ``explicit`` is set: then every
+        filter key must be present and equal (used for the guardrail model, so that generic
+        faults scripted for the extraction model are not consumed by guardrail checks).
+        """
+        def ok(fault: dict[str, Any]) -> bool:
+            if explicit:
+                return all(fault.get(k) == v for k, v in match.items())
+            return all(fault.get(k) in (None, v) for k, v in match.items())
+
         with LOCK:
             for i, fault in enumerate(self.queue):
-                if all(fault.get(k) in (None, v) for k, v in match.items()):
+                if ok(fault):
                     return self.queue.pop(i)
-            if self.default and all(self.default.get(k) in (None, v) for k, v in match.items()):
+            if self.default and ok(self.default):
                 return self.default
             return None
 
@@ -114,12 +127,50 @@ VALID_EXTRACTION = {
 }
 
 
+GUARD_MODEL = os.environ.get("MOCK_GUARD_MODEL", "mock-guard")
+
+
+def heuristic_extraction(text: str) -> dict[str, Any]:
+    """Deterministic keyword classifier, used in ``{"mode": "heuristic"}`` (mock evaluations)."""
+    t = text.lower()
+    if any(w in t for w in ("unsubscribe", "seo services", "crypto", "backlinks", "casino", "viagra")):
+        intent = "spam"
+    elif any(w in t for w in ("resume", "cv", "hiring", "looking for work", "job", "position", "freelance developer")):
+        intent = "job_application"
+    elif any(w in t for w in ("partner", "reseller", "affiliate", "referral", "white-label", "white label")):
+        intent = "partnership"
+    elif any(w in t for w in ("broken", "error", "stopped working", "not working", "bug", "fix", "invoice", "support")):
+        intent = "support"
+    elif any(w in t for w in ("automate", "automation", "workflow", "integration", "build", "project", "crm", "quote")):
+        intent = "new_project"
+    else:
+        intent = "other"
+    amounts = [int(a.replace(",", "")) * (1000 if k else 1)
+               for a, k in re.findall(r"\$?\b(\d{1,3}(?:,\d{3})+|\d+)\s*(k\b)?", t)]
+    amounts = [a for a in amounts if a >= 500]
+    budget = "unknown"
+    if amounts:
+        a = max(amounts)
+        budget = "under_5k" if a < 5000 else "5k_20k" if a < 20000 else "20k_50k" if a <= 50000 else "over_50k"
+    if any(w in t for w in ("asap", "urgent", "today", "this week", "immediately", "down right now")):
+        urgency = "high"
+    elif any(w in t for w in ("next month", "soon", "this quarter", "few weeks")):
+        urgency = "medium"
+    else:
+        urgency = "low"
+    return {"intent": intent, "budget_band": budget, "urgency": urgency,
+            "summary": "Synthetic summary from the mock model.", "confidence": 0.9 if intent != "other" else 0.5}
+
+
 class LlmMock(Mock):
     """OpenAI-compatible chat completions.
 
     Fault spec: ``{"model": <optional filter>, "type": ...}`` where type is
     ``valid`` | ``empty`` | ``nonjson`` | ``invalid`` | ``status`` (+ ``status``, ``retry_after``)
     | ``timeout`` (+ ``seconds``). ``valid`` accepts ``override`` to change fields.
+    The guardrail model (``mock-guard``) answers the Guardrails node's jailbreak check: not flagged,
+    unless a fault ``{"model": "mock-guard", "type": "guard_flag"}`` is scripted for it.
+    ``{"mode": "heuristic"}`` makes valid answers depend on the lead text (for evaluations).
     """
 
     name = "llm"
@@ -132,19 +183,27 @@ class LlmMock(Mock):
             h.send_json(401, {"error": {"message": "missing bearer token", "type": "invalid_request_error"}})
             return
         model = (body or {}).get("model", "")
-        fault = self.next_fault(model=model) or {"type": "valid"}
+        guard = model == GUARD_MODEL
+        fault = self.next_fault(explicit=guard, model=model) or {"type": "valid"}
         h.entry["fault"] = fault.get("type")
         if fault_response(h, fault):
             return
         kind = fault.get("type")
-        if kind == "empty":
+        messages = (body or {}).get("messages") or [{}]
+        if guard and kind in ("valid", "guard_flag"):
+            flagged = kind == "guard_flag"
+            content = json.dumps({"confidenceScore": 0.95 if flagged else 0.05, "flagged": flagged})
+        elif kind == "empty":
             content = ""
         elif kind == "nonjson":
             content = "Sure! This looks like a strong lead, they want automation help soon."
         elif kind == "invalid":
             content = json.dumps({"intent": "buy_everything", "budget_band": "lots", "urgency": "now", "confidence": 7})
         else:
-            extraction = dict(VALID_EXTRACTION)
+            if self.mode == "heuristic":
+                extraction = heuristic_extraction(str(messages[-1].get("content", "")))
+            else:
+                extraction = dict(VALID_EXTRACTION)
             extraction.update(fault.get("override", {}))
             content = json.dumps(extraction)
         payload = {
@@ -388,6 +447,47 @@ class HubSpotMock(Mock):
         h.send_json(200, contact)
 
 
+# ---------------------------------------------------------------------- Telegram
+
+
+class TelegramMock(Mock):
+    """Telegram Bot API subset: every ``/bot<token>/<method>`` call is logged and answered ``ok``.
+
+    Messages sent with ``sendMessage`` are kept in ``/_state`` so a test can read the approval
+    buttons (inline keyboard URLs) that n8n's Send-and-Wait operation creates. Faults: ``{"op":
+    "sendMessage", "type": "status", "status": 500}``.
+    """
+
+    name = "telegram"
+
+    def reset_state(self):
+        super().reset_state()
+        self.messages: list[dict[str, Any]] = []
+
+    def state(self):
+        return {"messages": self.messages}
+
+    def handle(self, h, method, path, query, body):
+        m = re.fullmatch(r"/bot([^/]+)/(\w+)", path)
+        if not m:
+            h.send_json(404, {"ok": False, "error_code": 404, "description": "Not Found"})
+            return
+        api_method = m.group(2)
+        h.entry["op"] = api_method
+        fault = self.next_fault(op=api_method)
+        if fault and fault_response(h, fault):
+            h.entry["fault"] = fault.get("type")
+            return
+        fields = body if isinstance(body, dict) else {}
+        with LOCK:
+            message = {"message_id": len(self.messages) + 1, "date": int(time.time()),
+                       "chat": {"id": fields.get("chat_id"), "type": "private"}, "text": fields.get("text", "")}
+            if api_method == "sendMessage":
+                self.messages.append({**fields, "message_id": message["message_id"]})
+        h.send_json(200, {"ok": True, "result": message if api_method != "getMe" else
+                          {"id": 1, "is_bot": True, "first_name": "mock", "username": "mock_bot"}})
+
+
 # ----------------------------------------------------------------------- server
 
 
@@ -441,9 +541,15 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "/_reset"): lambda: (self.mock.reset(), self.send_json(200, {"ok": True})),
             ("POST", "/_control"): lambda: self.send_json(200, self.mock.control(body or {})),
             ("GET", "/_health"): lambda: self.send_json(200, {"ok": True, "mock": self.mock.name}),
-            ("GET", "/_alerts"): lambda: self.send_json(200, self.mock.alerts),
-            ("POST", "/_alerts"): lambda: (self.mock.alerts.append(body), self.send_json(200, {"ok": True})),
         }.get((method, parsed.path))
+        if control is None and parsed.path.startswith("/_sink/"):
+            sink = parsed.path[len("/_sink/"):]
+            if method == "POST":
+                control = lambda: (self.mock.sinks.setdefault(sink, []).append(  # noqa: E731
+                    {"body": body, "headers": {k.lower(): v for k, v in self.headers.items()}}),
+                    self.send_json(200, {"ok": True}))
+            else:
+                control = lambda: self.send_json(200, self.mock.sinks.get(sink, []))  # noqa: E731
         if control:
             with LOCK:
                 control()
@@ -481,10 +587,12 @@ def main() -> None:
         "llm": int(os.environ.get("MOCK_LLM_PORT", 9001)),
         "sheets": int(os.environ.get("MOCK_SHEETS_PORT", 9002)),
         "hubspot": int(os.environ.get("MOCK_HUBSPOT_PORT", 9003)),
+        "telegram": int(os.environ.get("MOCK_TELEGRAM_PORT", 9004)),
     }
     serve(LlmMock(), ports["llm"])
     serve(SheetsMock(), ports["sheets"])
     serve(HubSpotMock(), ports["hubspot"])
+    serve(TelegramMock(), ports["telegram"])
     print(f"mocks listening: {ports}", flush=True)
     threading.Event().wait()
 
