@@ -1,0 +1,319 @@
+{
+  "id": "raiinDlqReplay01",
+  "name": "DLQ replay (webhook)",
+  "nodes": [
+    {
+      "id": "bbe6ebd5-a30d-5c24-94ba-8ed3cd92bf6f",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## Replay the dead-letter queue\n`POST /webhook/dlq/replay` with optional `{\"lead_key\": \"...\", \"limit\": 20}`. Each open entry is re-run through *Process lead*, which is idempotent: a stored extraction is reused and a lead that is already written is only marked resolved.",
+        "width": 560,
+        "height": 170
+      }
+    },
+    {
+      "id": "fa8f1da6-7317-5865-a78c-d3aa42add4c1",
+      "name": "Replay webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dlq/replay",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "raiinIntakeKey01",
+          "name": "Intake API key"
+        }
+      },
+      "webhookId": "b44a7081-6a9a-5035-a8cc-916243b60d65"
+    },
+    {
+      "id": "151ee416-6b66-521e-bca2-72c262fd401c",
+      "name": "Open DLQ entries",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        },
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC",
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "88a18944-63ce-53e5-b703-e39ceba1b534",
+      "name": "Select entries",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf4ce2a4-eada-58b1-905d-5853019e2c0d",
+              "leftValue": "={{ !!$json.lead_key && (!($('Replay webhook').first().json.body || {}).lead_key || $json.lead_key === $('Replay webhook').first().json.body.lead_key) && $itemIndex < Number(($('Replay webhook').first().json.body || {}).limit || 50) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a6ce0748-5e77-516d-95ae-5fa3fac7678d",
+      "name": "Anything to replay?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0c3d1b54-5f34-5494-a5e0-aed444169ad5",
+              "leftValue": "={{ !!$json.lead_key }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b1698c5d-f6f8-5a5f-97e0-2a93679ed102",
+      "name": "Replay lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        -90.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinProcess0001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "12f5b8a6-c120-50ad-b4a4-eb7fc6eda0c5",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        -90.0
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "results",
+        "options": {}
+      }
+    },
+    {
+      "id": "392619e1-6f50-5977-8eb7-4aeaa49e5048",
+      "name": "Respond replay summary",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1440,
+        -90.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { replayed: $json.results.length, results: $json.results.map(r => ({ lead_key: r.response?.lead_key, status: r.response?.status || 'error', error: r.error })) } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "c4a977e6-ee8b-556e-9f70-6e81ae74b652",
+      "name": "Respond nothing to replay",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        960,
+        144.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { replayed: 0, results: [] } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Replay webhook": {
+      "main": [
+        [
+          {
+            "node": "Open DLQ entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open DLQ entries": {
+      "main": [
+        [
+          {
+            "node": "Select entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select entries": {
+      "main": [
+        [
+          {
+            "node": "Anything to replay?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to replay?": {
+      "main": [
+        [
+          {
+            "node": "Replay lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond nothing to replay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay lead": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Respond replay summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

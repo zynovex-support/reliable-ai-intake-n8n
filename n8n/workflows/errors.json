@@ -1,0 +1,124 @@
+{
+  "id": "raiinErrorHandl1",
+  "name": "Error handler",
+  "nodes": [
+    {
+      "id": "c299c0ad-cfb6-5362-9bb9-054dd18c1019",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7c0580e0-14c0-5238-992d-9332df049359",
+      "name": "Alert payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b5424e15-6c51-5098-8a5a-4c7859e0483a",
+              "name": "kind",
+              "value": "workflow_error",
+              "type": "string"
+            },
+            {
+              "id": "95c80218-e4ba-5e1d-a470-c877c8584046",
+              "name": "lead_key",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "b701fe90-f78c-58de-963d-061345b20369",
+              "name": "reason",
+              "value": "={{ $json.execution.error.message }}",
+              "type": "string"
+            },
+            {
+              "id": "29fb7328-5315-5152-8615-963ea0e800f6",
+              "name": "detail",
+              "value": "={{ JSON.stringify({ workflow: $json.workflow.name, execution_id: $json.execution.id, last_node: $json.execution.lastNodeExecuted }) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a76936dd-a880-5f1e-b238-90c715afb84f",
+      "name": "Raise alert",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinAlert000001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Alert payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert payload": {
+      "main": [
+        [
+          {
+            "node": "Raise alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

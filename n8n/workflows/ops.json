@@ -1,0 +1,744 @@
+{
+  "id": "raiinOps00000001",
+  "name": "Ops: setup, state, reset",
+  "nodes": [
+    {
+      "id": "e1a1c81e-215f-5641-b9c5-8f27efa15022",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -432.0
+      ],
+      "parameters": {
+        "content": "## Operations endpoints (header auth)\n`POST /webhook/ops/setup` creates the data tables (idempotent, called by the container on start). `GET /webhook/ops/state?table=leads|dlq|events|circuit` lists rows. `POST /webhook/ops/reset` clears all tables, only when `RAIIN_ALLOW_RESET=true` (test stack).",
+        "width": 620,
+        "height": 170
+      }
+    },
+    {
+      "id": "30b8f48c-23dc-5478-bc55-299423a544dd",
+      "name": "Setup webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ops/setup",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "raiinIntakeKey01",
+          "name": "Intake API key"
+        }
+      },
+      "webhookId": "b1c898a9-b94e-5343-898d-ae382aa38bb3"
+    },
+    {
+      "id": "4256013f-d334-51ea-a180-edd4153fea14",
+      "name": "Create raiin_leads",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "raiin_leads",
+        "columns": {
+          "column": [
+            {
+              "name": "lead_key",
+              "type": "string"
+            },
+            {
+              "name": "fingerprint",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            },
+            {
+              "name": "result",
+              "type": "string"
+            },
+            {
+              "name": "response",
+              "type": "string"
+            },
+            {
+              "name": "response_code",
+              "type": "number"
+            },
+            {
+              "name": "crm_record_id",
+              "type": "string"
+            },
+            {
+              "name": "attempts",
+              "type": "number"
+            },
+            {
+              "name": "last_error",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "f2c64496-82ab-59da-b944-43a87b121ae4",
+      "name": "Create raiin_dlq",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "raiin_dlq",
+        "columns": {
+          "column": [
+            {
+              "name": "lead_key",
+              "type": "string"
+            },
+            {
+              "name": "stage",
+              "type": "string"
+            },
+            {
+              "name": "reason",
+              "type": "string"
+            },
+            {
+              "name": "attempts",
+              "type": "number"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "resolved_at",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "8866bb09-49e5-587c-9cbe-c40f35ceab58",
+      "name": "Create raiin_circuit",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "raiin_circuit",
+        "columns": {
+          "column": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "failures",
+              "type": "number"
+            },
+            {
+              "name": "opened_at",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "e6f6d54b-03f1-5201-8e05-c5ea18158273",
+      "name": "Create raiin_events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "raiin_events",
+        "columns": {
+          "column": [
+            {
+              "name": "kind",
+              "type": "string"
+            },
+            {
+              "name": "lead_key",
+              "type": "string"
+            },
+            {
+              "name": "reason",
+              "type": "string"
+            },
+            {
+              "name": "detail",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "721f2876-6d1f-5b08-a0ac-f4335abcfa36",
+      "name": "Respond setup",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, tables: [\"raiin_leads\", \"raiin_dlq\", \"raiin_circuit\", \"raiin_events\"] } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "7e9ad8f1-db53-5141-8a95-9d71ad4a8ba6",
+      "name": "State webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        270.0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "ops/state",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "raiinIntakeKey01",
+          "name": "Intake API key"
+        }
+      },
+      "webhookId": "4ee45292-07b2-5de1-8b89-302f83957d37"
+    },
+    {
+      "id": "c7d11175-5cc8-5a5d-aea4-a96daa937edb",
+      "name": "Known table?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        270.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b8e39208-7b58-5ca2-bfc4-55f706b0a891",
+              "leftValue": "={{ ['leads', 'dlq', 'events', 'circuit'].includes($json.query.table) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "cf80a655-d60f-5781-9f7c-686bbd0446c1",
+      "name": "Read table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        216.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ 'raiin_' + $json.query.table }}"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e8fa05c6-5f6f-511b-8ea9-5a4e4b04e9c6",
+      "name": "Collect rows",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        720,
+        216.0
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "rows",
+        "options": {}
+      }
+    },
+    {
+      "id": "a7c05991-3552-53ea-8f46-b8b0da3e888f",
+      "name": "Respond rows",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        960,
+        216.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { table: $('State webhook').first().json.query.table, rows: $json.rows.filter(r => r.id !== undefined) } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "d38d9bd3-a7e2-5ad0-8524-c7f6529b7227",
+      "name": "Respond unknown table",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        360
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'table must be one of leads, dlq, events, circuit' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "a3646e3a-354b-56d3-8911-a097369d19f3",
+      "name": "Reset webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        540
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ops/reset",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "raiinIntakeKey01",
+          "name": "Intake API key"
+        }
+      },
+      "webhookId": "1cdbdbd4-fd29-532a-8638-42abad4e5f1c"
+    },
+    {
+      "id": "3e5c440b-aa0c-50f5-91e3-512792510c7a",
+      "name": "Reset allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        540
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9b33a7dc-6b9a-54a9-9862-3fdd0b164348",
+              "leftValue": "={{ $env.RAIIN_ALLOW_RESET === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "910e9f82-0a20-5dc4-ab6b-68aa247c02c2",
+      "name": "Clear raiin_leads",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        486.00000000000006
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        }
+      }
+    },
+    {
+      "id": "dd85a6d8-55b5-548e-9021-b86cff17e252",
+      "name": "Clear raiin_dlq",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        486.00000000000006
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        }
+      }
+    },
+    {
+      "id": "3486ff2e-9d82-562a-8be2-d92e69f3e7b0",
+      "name": "Clear raiin_circuit",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        486.00000000000006
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_circuit",
+          "cachedResultName": "raiin_circuit"
+        }
+      }
+    },
+    {
+      "id": "a20f5d8a-0e54-56e5-9fb2-f04b15e2da47",
+      "name": "Clear raiin_events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        486.00000000000006
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_events",
+          "cachedResultName": "raiin_events"
+        }
+      }
+    },
+    {
+      "id": "7b58d2ed-9b4c-56f4-8491-8420f97bf95b",
+      "name": "Respond reset",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1440,
+        486.00000000000006
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "620189bc-0033-5c2d-8553-8cd600c07c27",
+      "name": "Respond reset forbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        648.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'reset is disabled (RAIIN_ALLOW_RESET)' } }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Setup webhook": {
+      "main": [
+        [
+          {
+            "node": "Create raiin_leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create raiin_leads": {
+      "main": [
+        [
+          {
+            "node": "Create raiin_dlq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create raiin_dlq": {
+      "main": [
+        [
+          {
+            "node": "Create raiin_circuit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create raiin_circuit": {
+      "main": [
+        [
+          {
+            "node": "Create raiin_events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create raiin_events": {
+      "main": [
+        [
+          {
+            "node": "Respond setup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State webhook": {
+      "main": [
+        [
+          {
+            "node": "Known table?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known table?": {
+      "main": [
+        [
+          {
+            "node": "Read table",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond unknown table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read table": {
+      "main": [
+        [
+          {
+            "node": "Collect rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect rows": {
+      "main": [
+        [
+          {
+            "node": "Respond rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset webhook": {
+      "main": [
+        [
+          {
+            "node": "Reset allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset allowed?": {
+      "main": [
+        [
+          {
+            "node": "Clear raiin_leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond reset forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear raiin_leads": {
+      "main": [
+        [
+          {
+            "node": "Clear raiin_dlq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear raiin_dlq": {
+      "main": [
+        [
+          {
+            "node": "Clear raiin_circuit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear raiin_circuit": {
+      "main": [
+        [
+          {
+            "node": "Clear raiin_events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear raiin_events": {
+      "main": [
+        [
+          {
+            "node": "Respond reset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

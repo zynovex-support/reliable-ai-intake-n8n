@@ -1,0 +1,499 @@
+{
+  "id": "raiinCrmSheets01",
+  "name": "CRM adapter: Google Sheets",
+  "nodes": [
+    {
+      "id": "4305b023-850a-5c63-ad5b-fc15dd1f65b4",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## Google Sheets adapter\nChecks the header row (writes it on an empty tab, refuses a mismatched one), skips an email that is already listed, then appends one row with `valueInputOption=RAW`. The append is **not** retried automatically: a retry after a lost response could duplicate the row. A failure goes to the DLQ and the replay re-checks the email first.",
+        "width": 560,
+        "height": 190
+      }
+    },
+    {
+      "id": "672a7c13-b068-51fa-a2d8-be66f4755804",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "e2d4ea60-efbf-5790-9517-65e757f5a5a2",
+      "name": "Sheet settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1364d152-285b-5a9b-bde1-b0ad40a6278e",
+              "name": "base",
+              "value": "={{ ($env.SHEETS_BASE_URL || 'https://sheets.googleapis.com').replace(/\\/+$/, '') }}",
+              "type": "string"
+            },
+            {
+              "id": "5b5d389f-d3b7-5b9b-ae50-d038716e4f81",
+              "name": "spreadsheet",
+              "value": "={{ $env.SHEETS_SPREADSHEET_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "15270756-64c3-5eec-a43e-65bb69b12890",
+              "name": "tab",
+              "value": "={{ $env.SHEETS_TAB || 'Leads' }}",
+              "type": "string"
+            },
+            {
+              "id": "55a16438-1559-5345-a592-50a52959f118",
+              "name": "header",
+              "value": "=[\"Lead Key\", \"Received At\", \"Name\", \"Email\", \"Company\", \"Phone\", \"Intent\", \"Budget Band\", \"Urgency\", \"Summary\", \"Confidence\", \"Needs Review\"]",
+              "type": "array"
+            },
+            {
+              "id": "1f4018d5-d828-5be4-b07a-820d38e17694",
+              "name": "record",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1b2f6b94-7326-5384-b9d1-ba2572581ef0",
+      "name": "Read header row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Sheet settings').first().json.base }}/v4/spreadsheets/{{ $('Sheet settings').first().json.spreadsheet }}/values/{{ encodeURIComponent($json.tab + '!A1:L1') }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinSheetsTok01",
+          "name": "Google Sheets access token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "86b0ac54-7f01-510f-af86-ab9735ef47d0",
+      "name": "Header state",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "2ff6d69e-fc4e-5ec3-b404-72cc890d1dee",
+                    "leftValue": "={{ !($json.values && $json.values.length) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "empty"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ff5e5bb7-1ff2-5465-b4d9-db7a55918233",
+                    "leftValue": "={{ JSON.stringify($json.values[0]) === JSON.stringify($('Sheet settings').first().json.header) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "matches"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "mismatch"
+        }
+      }
+    },
+    {
+      "id": "440fff01-71b9-5d60-b8aa-b5dcae73cf4e",
+      "name": "Write header row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Sheet settings').first().json.base }}/v4/spreadsheets/{{ $('Sheet settings').first().json.spreadsheet }}/values/{{ encodeURIComponent($('Sheet settings').first().json.tab + '!A1') }}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ values: [$('Sheet settings').first().json.header] }) }}"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinSheetsTok01",
+          "name": "Google Sheets access token"
+        }
+      }
+    },
+    {
+      "id": "2a945c3a-aae2-5b68-bd41-0abafae1a7be",
+      "name": "Header mismatch",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        960,
+        180
+      ],
+      "parameters": {
+        "errorMessage": "=Sheet header row does not match the expected columns; refusing to write. Found: {{ JSON.stringify($json.values[0]) }}"
+      }
+    },
+    {
+      "id": "3370183f-432e-5840-a91f-8fd8d7855648",
+      "name": "Read email column",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Sheet settings').first().json.base }}/v4/spreadsheets/{{ $('Sheet settings').first().json.spreadsheet }}/values/{{ encodeURIComponent($('Sheet settings').first().json.tab + '!D:D') }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinSheetsTok01",
+          "name": "Google Sheets access token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "ff321fb4-9f00-59ff-ab31-207ec0db422c",
+      "name": "Email already listed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "acb3842c-1bfd-532f-b7ac-66ba88adfd79",
+              "leftValue": "={{ ($json.values || []).some(r => String(r[0] || '').toLowerCase() === $('Sheet settings').first().json.record.email.toLowerCase()) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "daaee954-1075-5f87-a414-6ed39c30d2e5",
+      "name": "Return existing row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1680,
+        -108.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2a8ae8c1-7440-5a89-8fc3-841d94e5c532",
+              "name": "target",
+              "value": "sheets",
+              "type": "string"
+            },
+            {
+              "id": "48ada129-5f76-5460-abac-4aa85011406e",
+              "name": "action",
+              "value": "exists",
+              "type": "string"
+            },
+            {
+              "id": "4da8b4e9-6527-53ac-832a-f31dd350c6af",
+              "name": "record_id",
+              "value": "=row {{ $json.values.findIndex(r => String(r[0] || '').toLowerCase() === $('Sheet settings').first().json.record.email.toLowerCase()) + 1 }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "45bf3bd7-c1bb-5806-9555-9d19e2cb3608",
+      "name": "Append lead row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        108.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Sheet settings').first().json.base }}/v4/spreadsheets/{{ $('Sheet settings').first().json.spreadsheet }}/values/{{ encodeURIComponent($('Sheet settings').first().json.tab + '!A1') }}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ values: [((r) => [r.lead_key, r.received_at, r.name, r.email, r.company, r.phone, r.intent, r.budget_band, r.urgency, r.summary, r.confidence, r.needs_review ? 'yes' : 'no'])($('Sheet settings').first().json.record)] }) }}"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinSheetsTok01",
+          "name": "Google Sheets access token"
+        }
+      }
+    },
+    {
+      "id": "c89a25d5-1112-5be7-888f-0ffd6429df6e",
+      "name": "Return appended row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        108.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e076fc06-e528-59a0-847b-5234ebeffebb",
+              "name": "target",
+              "value": "sheets",
+              "type": "string"
+            },
+            {
+              "id": "5675d376-e087-5cc1-93e6-278a2fde1a90",
+              "name": "action",
+              "value": "created",
+              "type": "string"
+            },
+            {
+              "id": "f3212d52-2a7b-534c-9d57-2e173af07765",
+              "name": "record_id",
+              "value": "={{ $json.updates.updatedRange }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Sheet settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet settings": {
+      "main": [
+        [
+          {
+            "node": "Read header row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read header row": {
+      "main": [
+        [
+          {
+            "node": "Header state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Header state": {
+      "main": [
+        [
+          {
+            "node": "Write header row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read email column",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Header mismatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write header row": {
+      "main": [
+        [
+          {
+            "node": "Read email column",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read email column": {
+      "main": [
+        [
+          {
+            "node": "Email already listed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email already listed?": {
+      "main": [
+        [
+          {
+            "node": "Return existing row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append lead row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append lead row": {
+      "main": [
+        [
+          {
+            "node": "Return appended row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

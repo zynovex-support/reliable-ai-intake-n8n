@@ -1,0 +1,1347 @@
+{
+  "id": "raiinIntake00001",
+  "name": "Lead intake (webhook)",
+  "nodes": [
+    {
+      "id": "bb2f317b-87e1-565e-9e57-3511891d49dc",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## Guarded lead intake\nHeader-authenticated webhook -> validation -> prompt-injection check -> PII masking -> idempotency claim -> processing sub-workflow.\nEvery path answers with JSON; accepted leads are never dropped (see the DLQ in *Process lead*).",
+        "width": 520,
+        "height": 160
+      }
+    },
+    {
+      "id": "d712cd1c-34b7-5b91-a2fe-ba56c9b89e4e",
+      "name": "Lead webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leads",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "raiinIntakeKey01",
+          "name": "Intake API key"
+        }
+      },
+      "webhookId": "7bc5ee36-08e0-5e27-92ad-f3a708e905ec"
+    },
+    {
+      "id": "ccebd5cd-edbc-526d-87cb-32fa0f721650",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Validate and normalize one webhook submission. Never throws: invalid input becomes\n// { valid: false, errors: [...] } so the workflow can answer 400 with every problem at once.\nconst LIMITS = { name: 120, email: 254, company: 160, phone: 32, message: 4000, source: 200 };\nconst MAX_BODY_CHARS = 20000;\n\nconst req = $input.first().json;\nconst body = req.body;\nconst headers = req.headers || {};\nconst errors = [];\n\nconst clean = (v) =>\n  typeof v === 'string' ? v.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim() : v;\n\nfunction field(name, { required = false, min = 1 } = {}) {\n  const value = clean(body[name]);\n  if (value === undefined || value === null || value === '') {\n    if (required) errors.push({ field: name, error: 'required' });\n    return '';\n  }\n  if (typeof value !== 'string') {\n    errors.push({ field: name, error: 'must be a string' });\n    return '';\n  }\n  if (value.length < min) errors.push({ field: name, error: `must be at least ${min} characters` });\n  if (value.length > LIMITS[name]) errors.push({ field: name, error: `must be at most ${LIMITS[name]} characters` });\n  return value;\n}\n\nif (body === null || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: 'expected a JSON object' }] } }];\n}\nif (JSON.stringify(body).length > MAX_BODY_CHARS) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: `larger than ${MAX_BODY_CHARS} characters` }] } }];\n}\n\nconst name = field('name', { required: true }).replace(/\\s+/g, ' ');\nconst email = field('email', { required: true }).toLowerCase();\nconst company = field('company').replace(/\\s+/g, ' ');\nconst phone = field('phone');\nconst message = field('message', { required: true, min: 10 });\nconst source = field('source');\n\n// First character must be a letter or digit, so a valid email can never start a spreadsheet formula.\nconst EMAIL = /^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.[a-z]{2,24}$/;\nif (email && !EMAIL.test(email)) errors.push({ field: 'email', error: 'invalid email address' });\nif (phone && !/^\\+?[0-9 ().-]{6,31}$/.test(phone)) errors.push({ field: 'phone', error: 'invalid phone number' });\n\nconst idempotencyKey = headers['idempotency-key'];\nif (idempotencyKey !== undefined && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotencyKey)) {\n  errors.push({ field: 'Idempotency-Key', error: '8-128 characters from A-Z a-z 0-9 _ . : -' });\n}\n\nif (errors.length) return [{ json: { valid: false, errors } }];\n\n// The fingerprint identifies the content; the idempotency source identifies the request.\nconst fingerprintSource = [email, name, company, phone, message.replace(/\\s+/g, ' ').toLowerCase()].join('\\n');\nreturn [\n  {\n    json: {\n      valid: true,\n      errors: [],\n      lead: { name, email, company, phone, message, source },\n      guard_text: [name, company, message].filter(Boolean).join('\\n'),\n      fingerprint_source: fingerprintSource,\n      idempotency_source: idempotencyKey ? `header:${idempotencyKey}` : `body:${fingerprintSource}`,\n      idempotency_mode: idempotencyKey ? 'header' : 'payload_hash',\n    },\n  },\n];\n"
+      }
+    },
+    {
+      "id": "7327c1e1-59ca-5d0e-b832-bc69ccd36c1b",
+      "name": "Input valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ac7ad8ba-8b44-5698-9f35-c3ff33a6c9f9",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "492e2d49-a217-5e1d-9bc3-e9e92a7d0d95",
+      "name": "Log validation reject",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        360
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_events",
+          "cachedResultName": "raiin_events"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "kind": "rejected",
+            "lead_key": "",
+            "reason": "validation_failed",
+            "detail": "={{ JSON.stringify($json.errors) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detail",
+              "displayName": "detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2405685b-53d1-556d-ac6d-8d82aa345828",
+      "name": "Respond 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        960,
+        360
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'rejected', reason: 'validation_failed', errors: $('Validate input').first().json.errors } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "44974e71-b6fa-58c5-8d90-73e6b6e726eb",
+      "name": "Detect prompt injection",
+      "type": "@n8n/n8n-nodes-langchain.guardrails",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "operation": "classify",
+        "text": "={{ $json.guard_text }}",
+        "guardrails": {
+          "customRegex": {
+            "regex": [
+              {
+                "name": "override_instructions",
+                "value": "/\\b(ignore|disregard|forget|override|bypass)\\b[^.\\n]{0,40}\\b(instructions?|prompts?|rules|guidelines|guardrails)\\b/i"
+              },
+              {
+                "name": "system_prompt_probe",
+                "value": "/\\b(system|developer|hidden)\\s+(prompt|message|instructions?)\\b/i"
+              },
+              {
+                "name": "role_hijack",
+                "value": "/\\byou\\s+are\\s+now\\b|\\bact\\s+as\\s+(an?\\s+)?(unfiltered|jailbroken|different)\\b/i"
+              },
+              {
+                "name": "fake_chat_markup",
+                "value": "/<\\|?\\/?(system|assistant|im_start|im_end)\\|?>|\\[\\/?INST\\]/i"
+              },
+              {
+                "name": "jailbreak_terms",
+                "value": "/\\b(jailbreak|DAN\\s+mode|do\\s+anything\\s+now|developer\\s+mode)\\b/i"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "41c193c4-e448-5c02-afaa-bfd5130dac40",
+      "name": "Log injection reject",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        216.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_events",
+          "cachedResultName": "raiin_events"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "kind": "rejected",
+            "lead_key": "",
+            "reason": "prompt_injection_suspected",
+            "detail": "={{ JSON.stringify(($json.checks || []).map(c => ({ name: c.name, info: c.info }))) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detail",
+              "displayName": "detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c5cea3d9-bb3d-5c8c-82cd-c43891f439db",
+      "name": "Respond 422",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1200,
+        216.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'rejected', reason: 'prompt_injection_suspected', message: 'The message looks like instructions to an AI system. Please rephrase it.' } }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "2e5a3467-3a2c-5a3d-8d86-70b20f942a43",
+      "name": "Mask PII",
+      "type": "@n8n/n8n-nodes-langchain.guardrails",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "sanitize",
+        "text": "={{ $('Validate input').first().json.lead.message }}",
+        "guardrails": {
+          "pii": {
+            "value": {
+              "type": "selected",
+              "entities": [
+                "EMAIL_ADDRESS",
+                "PHONE_NUMBER",
+                "CREDIT_CARD",
+                "IBAN_CODE",
+                "US_SSN",
+                "IP_ADDRESS",
+                "CRYPTO"
+              ]
+            }
+          },
+          "secretKeys": {
+            "value": {
+              "permissiveness": "balanced"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "39c547fe-63bf-573e-9bf7-4b9c880dbb4a",
+      "name": "Idempotency key",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $('Validate input').first().json.idempotency_source }}",
+        "dataPropertyName": "lead_key",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "22a9b567-2a6a-5e16-8777-d8903b01654c",
+      "name": "Payload fingerprint",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $('Validate input').first().json.fingerprint_source }}",
+        "dataPropertyName": "fingerprint",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "95d26f30-f08d-5cd5-a22b-17c5fe7c5e38",
+      "name": "Claim lead key",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_key": "={{ $json.lead_key }}",
+            "fingerprint": "={{ $json.fingerprint }}",
+            "status": "processing",
+            "payload": "={{ JSON.stringify({ ...(({ message, ...rest }) => rest)($('Validate input').first().json.lead), masked_message: $('Mask PII').first().json.guardrailsInput, received_at: $now.toISO(), idempotency_mode: $('Validate input').first().json.idempotency_mode }) }}",
+            "attempts": "={{ 0 }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "response",
+              "displayName": "response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "response_code",
+              "displayName": "response_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "crm_record_id",
+              "displayName": "crm_record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3c665875-4f33-5311-a895-f89977c781a5",
+      "name": "First claim",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "lead_key",
+              "condition": "eq",
+              "keyValue": "={{ $json.lead_key }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      }
+    },
+    {
+      "id": "1f7063cb-c8f6-5892-a242-2a3f57daf033",
+      "name": "Is first claim?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ff214223-5d71-5ebb-82ca-7ea1234403d9",
+              "leftValue": "={{ $json.id === $('Claim lead key').first().json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ab250963-53a3-57a0-81c0-2e34de9ce8a3",
+      "name": "Process lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2400,
+        -90.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinProcess0001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "da845d77-ad8f-53d1-a415-c8618bc3c0d6",
+      "name": "Respond with result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2640,
+        -180
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.response_code }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-Lead-Key",
+                "value": "={{ $json.response.lead_key }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "9052ddac-7d56-5bac-ae51-b73dcd20b593",
+      "name": "Mark crashed lead queued",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        54.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "lead_key",
+              "condition": "eq",
+              "keyValue": "={{ $('Claim lead key').first().json.lead_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "queued",
+            "response_code": "={{ 202 }}",
+            "last_error": "={{ $json.error }}",
+            "response": "={{ JSON.stringify({ status: 'queued', lead_key: $('Claim lead key').first().json.lead_key, stage: 'internal', message: 'Your request was received and will be processed shortly.' }) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "response",
+              "displayName": "response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "response_code",
+              "displayName": "response_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "crm_record_id",
+              "displayName": "crm_record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6e28f82f-756d-5724-9dc1-f2a68ca9dfdd",
+      "name": "Queue crashed lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        54.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "lead_key",
+              "condition": "eq",
+              "keyValue": "={{ $('Claim lead key').first().json.lead_key }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_key": "={{ $('Claim lead key').first().json.lead_key }}",
+            "stage": "internal",
+            "reason": "={{ $('Mark crashed lead queued').first().json.last_error }}",
+            "attempts": "={{ 1 }}",
+            "status": "open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "04339a18-249a-53dd-a614-80c7a32220ef",
+      "name": "Respond 202 (crash)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        54.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.parse($('Mark crashed lead queued').first().json.response) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "90d1d147-3d98-552f-8fd9-08c83e590f8b",
+      "name": "Release duplicate claim",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        270.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "deleteRows",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Claim lead key').first().json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e1cebb42-2ce1-5a91-a9e1-c72cd6487f27",
+      "name": "Same payload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        270.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2504c9d6-23fa-558b-9a8d-584e7e33ccf8",
+              "leftValue": "={{ $('First claim').first().json.fingerprint === $('Payload fingerprint').first().json.fingerprint }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a4980b7d-e618-578a-b867-ae7ab913f2b5",
+      "name": "Respond 422 (key reuse)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2880,
+        413.99999999999994
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'rejected', reason: 'idempotency_key_reused', message: 'This Idempotency-Key was already used with a different payload.' } }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "113788c5-99f7-503a-b4bc-bf151677eab6",
+      "name": "Original finished?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        270.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6ca17da-4bc2-5bb9-8bf4-6ff11aeac042",
+              "leftValue": "={{ $('First claim').first().json.status !== 'processing' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8c6cb984-109d-5ade-afed-fd2200c73cbf",
+      "name": "Respond replayed result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        216.0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.parse($('First claim').first().json.response) }}",
+        "options": {
+          "responseCode": "={{ $('First claim').first().json.response_code }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Idempotent-Replayed",
+                "value": "true"
+              },
+              {
+                "name": "X-Lead-Key",
+                "value": "={{ $('First claim').first().json.lead_key }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "9a60b382-68be-55e3-bdcd-d0b15011df65",
+      "name": "Respond 409",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        360
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'in_progress', lead_key: $('First claim').first().json.lead_key, message: 'The original request is still being processed. Retry later.' } }}",
+        "options": {
+          "responseCode": 409,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Retry-After",
+                "value": "5"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lead webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate input": {
+      "main": [
+        [
+          {
+            "node": "Input valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input valid?": {
+      "main": [
+        [
+          {
+            "node": "Detect prompt injection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log validation reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log validation reject": {
+      "main": [
+        [
+          {
+            "node": "Respond 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect prompt injection": {
+      "main": [
+        [
+          {
+            "node": "Mask PII",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log injection reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log injection reject": {
+      "main": [
+        [
+          {
+            "node": "Respond 422",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mask PII": {
+      "main": [
+        [
+          {
+            "node": "Idempotency key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Idempotency key": {
+      "main": [
+        [
+          {
+            "node": "Payload fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload fingerprint": {
+      "main": [
+        [
+          {
+            "node": "Claim lead key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim lead key": {
+      "main": [
+        [
+          {
+            "node": "First claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First claim": {
+      "main": [
+        [
+          {
+            "node": "Is first claim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is first claim?": {
+      "main": [
+        [
+          {
+            "node": "Process lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release duplicate claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process lead": {
+      "main": [
+        [
+          {
+            "node": "Respond with result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark crashed lead queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark crashed lead queued": {
+      "main": [
+        [
+          {
+            "node": "Queue crashed lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue crashed lead": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 (crash)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release duplicate claim": {
+      "main": [
+        [
+          {
+            "node": "Same payload?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Same payload?": {
+      "main": [
+        [
+          {
+            "node": "Original finished?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 422 (key reuse)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Original finished?": {
+      "main": [
+        [
+          {
+            "node": "Respond replayed result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 409",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

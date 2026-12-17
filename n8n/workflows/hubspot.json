@@ -1,0 +1,643 @@
+{
+  "id": "raiinCrmHubspot1",
+  "name": "CRM adapter: HubSpot",
+  "nodes": [
+    {
+      "id": "9e24fe06-a759-5f09-abef-22d6b0de91ca",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## HubSpot adapter (CRM v3 contacts upsert)\nSearch by email -> update, or create. A 409 on create (someone created the contact in between) becomes an update of the existing ID. A 429 on create waits for `Retry-After` (max 10 s, 3 times). Search and update are retried on failure.",
+        "width": 560,
+        "height": 170
+      }
+    },
+    {
+      "id": "8bb97f95-7e15-50b3-a72f-55a917294483",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "a4ef0cb3-eb77-5b89-8a74-b90f04ace38a",
+      "name": "HubSpot settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5d7d2d60-ca77-509c-bf38-c5af79cee512",
+              "name": "base",
+              "value": "={{ ($env.HUBSPOT_BASE_URL || 'https://api.hubapi.com').replace(/\\/+$/, '') }}",
+              "type": "string"
+            },
+            {
+              "id": "d3100039-723e-5252-80ed-a0fd4908aeba",
+              "name": "email",
+              "value": "={{ $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "b2733f00-c96a-5172-af1d-ebc33b73fded",
+              "name": "properties",
+              "value": "={{ ((r) => ({ email: r.email, firstname: r.first_name, lastname: r.last_name, company: r.company, phone: r.phone, raiin_lead_id: r.lead_key, raiin_intent: r.intent, raiin_budget_band: r.budget_band, raiin_urgency: r.urgency, raiin_summary: r.summary, raiin_confidence: String(r.confidence), raiin_needs_review: String(r.needs_review) }))($json) }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4a88c622-68ca-5a0a-a749-c8e1c52ac2fe",
+      "name": "Search contact by email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base }}/crm/v3/objects/contacts/search",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: $json.email }] }], properties: ['email'], limit: 1 }) }}"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinHubspotTok1",
+          "name": "HubSpot private app token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "02b52021-298a-5ca8-9d12-7b428f92c4f6",
+      "name": "Contact exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96473a3c-f2bd-518d-b0be-34c317b3430e",
+              "leftValue": "={{ $json.total > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "523114e8-024e-5d50-aa40-4f8fa7f46391",
+      "name": "Existing contact",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        -180
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "638f36d6-cfe3-5dc1-b5b0-400edcc3fcb8",
+              "name": "contact_id",
+              "value": "={{ $json.results[0].id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a9391f42-e41a-5220-957d-617c7c5b6660",
+      "name": "Create contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        108.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('HubSpot settings').first().json.base }}/crm/v3/objects/contacts",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: $('HubSpot settings').first().json.properties }) }}"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinHubspotTok1",
+          "name": "HubSpot private app token"
+        }
+      }
+    },
+    {
+      "id": "90cfdc85-02b6-54c1-9b3d-e101b764804a",
+      "name": "Create result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        108.0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cd0c0b71-f2b6-5815-b0b7-9ae23598347b",
+                    "leftValue": "={{ $json.statusCode === 201 || $json.statusCode === 200 }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "created"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5288f54a-aafa-50ba-a6c8-8b0b55214dcb",
+                    "leftValue": "={{ $json.statusCode === 409 }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "conflict"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "05add291-d5e4-5658-9a10-5c69e8d37bab",
+                    "leftValue": "={{ $json.statusCode === 429 }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rate_limited"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "failed"
+        }
+      }
+    },
+    {
+      "id": "fca7ce24-5e90-57ac-ac98-b8a2bf3cf3c1",
+      "name": "Return created",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        -36.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b2ef9830-6b5b-54a5-ac0f-14170991d4a3",
+              "name": "target",
+              "value": "hubspot",
+              "type": "string"
+            },
+            {
+              "id": "69fa4064-36d0-5782-9f5a-0b20666a5cc6",
+              "name": "action",
+              "value": "created",
+              "type": "string"
+            },
+            {
+              "id": "8537e07b-dacd-59a1-803e-3bc23c149437",
+              "name": "record_id",
+              "value": "={{ $json.body.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2ddd9185-f727-5ca9-a6f6-a673e640782d",
+      "name": "Conflicting contact",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        90.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4c228eda-003a-51c5-aa13-3c41441a90ab",
+              "name": "contact_id",
+              "value": "={{ (String($json.body.message).match(/Existing ID: (\\d+)/) || [])[1] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a7149c35-4921-544c-8e90-f30eaed25972",
+      "name": "Retry budget left?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        234.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d06b42ad-4b08-510b-81f2-d8f77d3fc48f",
+              "leftValue": "={{ $runIndex < 3 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9fadb20f-9057-5a49-9a6b-581910d84b99",
+      "name": "Honor Retry-After",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        234.0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ Math.min(Math.max(Number($json.headers['retry-after']) || 1, 1), 10) }}",
+        "unit": "seconds"
+      },
+      "webhookId": "a43367af-4a3f-54cb-ad4b-e8c6f6d22521"
+    },
+    {
+      "id": "be0493d4-b93f-521a-acd0-01cce0adf20a",
+      "name": "Create failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        378.0
+      ],
+      "parameters": {
+        "errorMessage": "=HubSpot create failed: HTTP {{ $json.statusCode }} {{ JSON.stringify($json.body).slice(0, 300) }}"
+      }
+    },
+    {
+      "id": "b0b29bd6-03fb-59a2-bca2-496bbe7d0bfb",
+      "name": "Update contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        -72.0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('HubSpot settings').first().json.base }}/crm/v3/objects/contacts/{{ $json.contact_id }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: $('HubSpot settings').first().json.properties }) }}"
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "raiinHubspotTok1",
+          "name": "HubSpot private app token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "7aefa2ae-2a4e-5348-b7df-4bc27d3e647e",
+      "name": "Return updated",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2160,
+        -72.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b5d5a894-3377-509b-a9a4-a64ffe918c10",
+              "name": "target",
+              "value": "hubspot",
+              "type": "string"
+            },
+            {
+              "id": "4b96d5fd-fe64-514c-ba5c-19360c422494",
+              "name": "action",
+              "value": "updated",
+              "type": "string"
+            },
+            {
+              "id": "3d83e1d6-c48b-5684-bbd2-f378b804bfcc",
+              "name": "record_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "HubSpot settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot settings": {
+      "main": [
+        [
+          {
+            "node": "Search contact by email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search contact by email": {
+      "main": [
+        [
+          {
+            "node": "Contact exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact exists?": {
+      "main": [
+        [
+          {
+            "node": "Existing contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing contact": {
+      "main": [
+        [
+          {
+            "node": "Update contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Create result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create result": {
+      "main": [
+        [
+          {
+            "node": "Return created",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Conflicting contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry budget left?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conflicting contact": {
+      "main": [
+        [
+          {
+            "node": "Update contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry budget left?": {
+      "main": [
+        [
+          {
+            "node": "Honor Retry-After",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Honor Retry-After": {
+      "main": [
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update contact": {
+      "main": [
+        [
+          {
+            "node": "Return updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
