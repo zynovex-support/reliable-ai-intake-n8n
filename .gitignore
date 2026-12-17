@@ -1,0 +1,17 @@
+# Secrets and local config
+.env
+*.env.local
+
+# Local tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.scratch/
+
+# Raw test output (the summary in reports/acceptance.md is committed)
+reports/raw/
+
+# n8n data if someone bind-mounts it instead of using the named volumes
+n8n-data/
+.n8n/
