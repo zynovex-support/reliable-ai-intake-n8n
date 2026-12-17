@@ -1,0 +1,741 @@
+{
+  "id": "raiinSweepCore01",
+  "name": "Sweep stale leads",
+  "nodes": [
+    {
+      "id": "8770464a-56bb-5164-aa14-95a5423e2750",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -432.0
+      ],
+      "parameters": {
+        "content": "## Lease sweeper\nA lead stays `processing` only while an execution owns it. If n8n is killed mid-run, the row would stay `processing` forever. Rows older than `LEASE_SECONDS` are moved to `queued` + an open DLQ entry (stage `stale`) with an alert, so the normal replay picks them up. DLQ entries stuck in `replaying` are reopened the same way.",
+        "width": 600,
+        "height": 180
+      }
+    },
+    {
+      "id": "162946a3-47f5-5156-9a01-869a514119ff",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "94b5afb3-c0e6-5c78-b322-bd7b3c32b4ab",
+      "name": "Processing leads",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        -90.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "processing"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "approved"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "awaiting_approval"
+            }
+          ]
+        },
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC",
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f77f6917-749b-51cf-9240-1007c967e7ab",
+      "name": "Older than lease",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        -90.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c4f68467-f06e-5536-a349-652f233fc3c2",
+              "leftValue": "={{ !!$json.id && Date.now() - new Date($json.updatedAt).getTime() > Number($env.LEASE_SECONDS || 300) * 1000 + ($json.status === 'awaiting_approval' ? Number($env.APPROVAL_TIMEOUT_SECONDS || 86400) * 1000 : 0) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "2627cf29-a1ce-5762-93aa-62c6847a6421",
+      "name": "Expire lease",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        -90.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "={{ $json.status }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "queued",
+            "response_code": "={{ 202 }}",
+            "response": "={{ JSON.stringify({ status: 'queued', lead_key: $json.lead_key, stage: $json.status === 'awaiting_approval' ? 'approval_timeout' : 'stale', message: 'Your request was received and will be processed shortly.' }) }}",
+            "last_error": "=lease expired: still {{ $json.status }} after {{ $env.LEASE_SECONDS || 300 }} s"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "response",
+              "displayName": "response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "response_code",
+              "displayName": "response_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "crm_record_id",
+              "displayName": "crm_record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "last_error",
+              "displayName": "last_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c52d4c6c-e5f9-50f2-880e-c9311a66ac4c",
+      "name": "Queue stale lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        -90.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "lead_key",
+              "condition": "eq",
+              "keyValue": "={{ $json.lead_key }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "neq",
+              "keyValue": "resolved"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_key": "={{ $json.lead_key }}",
+            "stage": "={{ JSON.parse($json.response).stage }}",
+            "reason": "={{ $json.last_error }}",
+            "attempts": "={{ $json.attempts || 0 }}",
+            "status": "open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4ca94cc1-b004-5858-a12f-e23d29b781a3",
+      "name": "Stale alert payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        -90.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "58b40b2c-4f25-51da-9e8c-2cc4d6d7f769",
+              "name": "kind",
+              "value": "dlq",
+              "type": "string"
+            },
+            {
+              "id": "71573c88-c321-5290-bdcc-c50b02ddde29",
+              "name": "lead_key",
+              "value": "={{ $json.lead_key }}",
+              "type": "string"
+            },
+            {
+              "id": "267f2f63-c241-5115-9371-c11651c28592",
+              "name": "reason",
+              "value": "lease expired (lead was stuck in processing)",
+              "type": "string"
+            },
+            {
+              "id": "41b71ea6-0562-51a9-abdd-e82478bb5bfd",
+              "name": "detail",
+              "value": "={{ JSON.stringify({ stage: 'stale' }) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fa1325ff-15af-5e58-880a-44d5202594c3",
+      "name": "Raise stale alert",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        -90.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinAlert000001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "23f4551f-aa8d-5e38-9f44-c01d0d29bf0c",
+      "name": "Replaying entries",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        144.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "replaying"
+            }
+          ]
+        },
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC",
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "c6c2625c-fdde-5d87-8b9d-61d89a3685e6",
+      "name": "Replay lease expired",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        144.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "42115bd5-3459-5614-b2ec-163382954f9d",
+              "leftValue": "={{ !!$json.id && Date.now() - new Date($json.updatedAt).getTime() > Number($env.LEASE_SECONDS || 300) * 1000 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "afdb160c-e7c1-56b3-b499-07f1064a43f3",
+      "name": "Reopen entry",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        144.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "replaying"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Processing leads",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Replaying entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processing leads": {
+      "main": [
+        [
+          {
+            "node": "Older than lease",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Older than lease": {
+      "main": [
+        [
+          {
+            "node": "Expire lease",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expire lease": {
+      "main": [
+        [
+          {
+            "node": "Queue stale lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue stale lead": {
+      "main": [
+        [
+          {
+            "node": "Stale alert payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stale alert payload": {
+      "main": [
+        [
+          {
+            "node": "Raise stale alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replaying entries": {
+      "main": [
+        [
+          {
+            "node": "Replay lease expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay lease expired": {
+      "main": [
+        [
+          {
+            "node": "Reopen entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

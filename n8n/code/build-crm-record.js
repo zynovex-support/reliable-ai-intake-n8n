@@ -1,14 +1,18 @@
 // Merge trusted form fields with the validated extraction into one CRM record.
-// Every text value is neutralised against spreadsheet formula injection (OWASP CSV injection):
-// a value starting with = + - @ tab or carriage return gets a leading apostrophe.
+// Every text value is neutralised against spreadsheet formula injection (OWASP CSV injection).
 const prep = $('Prepare lead').first().json;
 const fromLlm = $('Check LLM reply').isExecuted ? $('Check LLM reply').last().json : null;
 const extraction = prep.result ? JSON.parse(prep.result) : fromLlm.extraction;
 const lead = prep.lead;
 
+// Prefix everything a spreadsheet could treat as a formula (OWASP CSV injection): values starting
+// with = @ tab or CR, and values starting with + or - unless the whole value is a plain number or
+// phone number ("+1 555 0100", "-15"). "+1+cmd|..." or "-2+3+cmd|..." are still prefixed.
 const safe = (v) => {
   const s = v === undefined || v === null ? '' : String(v);
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  if (/^[=@\t\r]/.test(s)) return `'${s}`;
+  if (/^[+-]/.test(s) && !/^[+-][\d\s().-]*$/.test(s)) return `'${s}`;
+  return s;
 };
 const reviewBelow = Number($env.REVIEW_CONFIDENCE_THRESHOLD || 0.6);
 const [firstName, ...rest] = lead.name.split(' ');
@@ -31,6 +35,7 @@ return [
       confidence: extraction.confidence,
       needs_review: extraction.confidence < reviewBelow || ['other', 'spam'].includes(extraction.intent),
       model_slot: prep.result ? 'stored' : fromLlm.model_slot,
+      llm: prep.result ? null : fromLlm.llm,
     },
   },
 ];

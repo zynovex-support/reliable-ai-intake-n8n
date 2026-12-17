@@ -1,0 +1,137 @@
+{
+  "id": "raiinTelemetry01",
+  "name": "Emit lead span (OpenTelemetry)",
+  "nodes": [
+    {
+      "id": "e91c83da-75aa-5b9e-946d-515ec779b971",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "0ffebdca-34b6-5b0c-aaef-b644969f649a",
+      "name": "Load lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "lead_key",
+              "condition": "eq",
+              "keyValue": "={{ $json.response.lead_key }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "c20e7ddc-b4ef-5591-ac84-87620905aa9f",
+      "name": "Build lead span",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Build one OpenTelemetry span (OTLP/HTTP JSON) that summarises a lead: outcome, model, attempts,\n// fallback flag, latency, tokens and cost. If the caller sent a W3C traceparent, the span joins that\n// trace (n8n's own workflow spans use the same parent), so one trace shows the whole lead.\nconst input = $('Start').first().json;\nconst response = input.response || {};\nconst row = $input.first().json;\nlet payload = {};\ntry {\n  payload = JSON.parse(row.payload || '{}');\n} catch (e) {\n  payload = {};\n}\n\nconst hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');\nconst parent = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(payload.traceparent || '');\nconst startMs = Number(payload.received_ms) || Date.now();\nconst nanos = (ms) => (BigInt(Math.round(ms)) * 1000000n).toString();\n\nconst llm = response.llm || {};\nconst attributes = {\n  'lead.key': response.lead_key || row.lead_key || '',\n  'lead.status': response.status || '',\n  'http.response.status_code': Number(input.response_code) || 0,\n  'lead.stage': response.stage || '',\n  'crm.target': response.crm?.target || '',\n  'crm.action': response.crm?.action || '',\n  'llm.model_slot': llm.model_slot || response.model_slot || '',\n  'llm.model': llm.model || '',\n  'llm.calls': Number(llm.calls) || 0,\n  'llm.fallback_used': llm.fallback_used === true,\n  'llm.latency_ms': Number(llm.latency_ms) || 0,\n  'llm.tokens.input': Number(llm.tokens_in) || 0,\n  'llm.tokens.output': Number(llm.tokens_out) || 0,\n  'llm.cost_usd': Number(llm.cost_usd) || 0,\n  'lead.intent': response.extraction?.intent || '',\n};\nconst toOtlp = (value) =>\n  typeof value === 'boolean'\n    ? { boolValue: value }\n    : typeof value === 'number'\n      ? Number.isInteger(value) ? { intValue: String(value) } : { doubleValue: value }\n      : { stringValue: String(value) };\n\nconst ok = ['accepted', 'pending_approval'].includes(response.status);\nconst span = {\n  traceId: parent ? parent[1] : hex(32),\n  spanId: hex(16),\n  name: `lead ${response.status || 'unknown'}`,\n  kind: 2,\n  startTimeUnixNano: nanos(startMs),\n  endTimeUnixNano: nanos(Math.max(Date.now(), startMs + 1)),\n  attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: toOtlp(value) })),\n  status: { code: ok ? 1 : 2, message: ok ? '' : response.stage || response.status || '' },\n};\nif (parent) span.parentSpanId = parent[2];\n\nreturn [\n  {\n    json: {\n      otlp: {\n        resourceSpans: [\n          {\n            resource: { attributes: [{ key: 'service.name', value: { stringValue: 'raiin-lead-intake' } }] },\n            scopeSpans: [{ scope: { name: 'reliable-ai-intake-n8n' }, spans: [span] }],\n          },\n        ],\n      },\n      trace_id: span.traceId,\n    },\n  },\n];\n"
+      }
+    },
+    {
+      "id": "57d202e8-4cb4-5c53-9af5-36034122736f",
+      "name": "Export span",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OTEL_LEAD_SPAN_ENDPOINT }}",
+        "options": {
+          "timeout": 3000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.otlp) }}"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Load lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load lead": {
+      "main": [
+        [
+          {
+            "node": "Build lead span",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build lead span": {
+      "main": [
+        [
+          {
+            "node": "Export span",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

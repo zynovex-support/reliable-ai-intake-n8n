@@ -52,6 +52,9 @@ if (idempotencyKey !== undefined && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotency
 
 if (errors.length) return [{ json: { valid: false, errors } }];
 
+// W3C trace context from the caller, if any: lets the lead span join the caller's trace.
+const traceparent = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/.test(headers.traceparent || '') ? headers.traceparent : '';
+
 // The fingerprint identifies the content; the idempotency source identifies the request.
 const fingerprintSource = [email, name, company, phone, message.replace(/\s+/g, ' ').toLowerCase()].join('\n');
 return [
@@ -64,6 +67,8 @@ return [
       fingerprint_source: fingerprintSource,
       idempotency_source: idempotencyKey ? `header:${idempotencyKey}` : `body:${fingerprintSource}`,
       idempotency_mode: idempotencyKey ? 'header' : 'payload_hash',
+      traceparent,
+      received_ms: Date.now(),
     },
   },
 ];

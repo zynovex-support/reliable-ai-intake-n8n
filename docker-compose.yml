@@ -1,6 +1,7 @@
-# Two profiles:
+# Profiles:
 #   test : n8n wired to the fault-injection mocks (no keys, no network calls)  -> make test
 #   real : n8n wired to the endpoints in .env (real LLM; CRM can still be the mock) -> make real-up
+#   obs  : optional OpenTelemetry collector + Jaeger UI (add to test or real)     -> make obs
 name: raiin
 
 x-n8n: &n8n
@@ -32,6 +33,11 @@ x-n8n-env: &n8n-env
   EXECUTIONS_DATA_PRUNE: "true"
   EXECUTIONS_DATA_MAX_AGE: "168"
   N8N_GRACEFUL_SHUTDOWN_TIMEOUT: "110"
+  # Tracing stays off unless the obs profile is used (make obs sets these two).
+  N8N_OTEL_ENABLED: ${N8N_OTEL_ENABLED:-false}
+  N8N_OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  N8N_OTEL_EXPORTER_SERVICE_NAME: n8n
+  OTEL_LEAD_SPAN_ENDPOINT: ${OTEL_LEAD_SPAN_ENDPOINT:-}
 
 services:
   mocks:
@@ -44,6 +50,7 @@ services:
       - "127.0.0.1:19001:9001"
       - "127.0.0.1:19002:9002"
       - "127.0.0.1:19003:9003"
+      - "127.0.0.1:19004:9004"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9001/_health')"]
       interval: 3s
@@ -78,8 +85,26 @@ services:
       SHEETS_ACCESS_TOKEN: mock-sheets-token
       HUBSPOT_BASE_URL: http://mocks:9003
       HUBSPOT_ACCESS_TOKEN: mock-hubspot-token
-      ALERT_WEBHOOK_URL: http://mocks:9001/_alerts
+      ALERT_WEBHOOK_URL: http://mocks:9001/_sink/alerts
       RAIIN_ALLOW_RESET: "true"
+      WEBHOOK_URL: http://localhost:5678/
+      APPROVAL_MODE: "on"
+      APPROVAL_CHANNEL: ${APPROVAL_CHANNEL:-webhook}
+      APPROVAL_WEBHOOK_URL: http://mocks:9001/_sink/approvals
+      APPROVAL_TIMEOUT_SECONDS: "12"
+      APPROVAL_CONFIDENCE_BELOW: "0.6"
+      APPROVAL_BUDGET_BANDS: over_50k
+      TELEGRAM_BOT_TOKEN: mock-telegram-token
+      TELEGRAM_API_BASE_URL: http://mocks:9004
+      TELEGRAM_CHAT_ID: "4242"
+      LEASE_SECONDS: "20"
+      GUARDRAILS_LLM_JAILBREAK: "true"
+      GUARDRAILS_LLM_MODEL: mock-guard
+      GUARDRAILS_LLM_BASE_URL: http://mocks:9001/v1
+      MCP_BEARER_TOKEN: test-mcp-token
+      APPROVAL_API_KEY: test-approval-key
+      # Lead spans go to a mock sink in tests; make obs points them at the collector instead.
+      OTEL_LEAD_SPAN_ENDPOINT: ${OTEL_LEAD_SPAN_ENDPOINT:-http://mocks:9001/_sink/otlp}
 
   n8n-real:
     <<: *n8n
@@ -89,6 +114,11 @@ services:
         required: false
     environment:
       <<: *n8n-env
+      # Overridable from the shell (scripts/evaluate.py uses this); defaults come from .env.
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-}
+      LLM_FALLBACK_ATTEMPTS: ${LLM_FALLBACK_ATTEMPTS:-2}
+      APPROVAL_MODE: ${APPROVAL_MODE:-on}
+      RAIIN_ALLOW_RESET: ${RAIIN_ALLOW_RESET:-false}
     volumes:
       - ./n8n:/raiin:ro
       - n8n_real_data:/home/node/.n8n
@@ -96,6 +126,20 @@ services:
     # Set LLM_EXTRA_HOST=name:ip in .env; the default is a harmless placeholder.
     extra_hosts:
       - "${LLM_EXTRA_HOST:-raiin-unused.invalid:127.0.0.1}"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [obs]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./obs/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on: [jaeger]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [obs]
+    ports:
+      - "127.0.0.1:16686:16686"
 
 volumes:
   n8n_test_data:

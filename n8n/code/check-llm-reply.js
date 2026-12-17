@@ -67,7 +67,8 @@ if (status === undefined) {
   const content = res.body?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
     kind = 'bad_output';
-    detail = 'empty content';
+    const finish = res.body?.choices?.[0]?.finish_reason;
+    detail = finish && finish !== 'stop' ? `empty content (finish_reason=${finish})` : 'empty content';
   } else {
     let parsed;
     try {
@@ -101,6 +102,20 @@ if (status === undefined) {
 state.calls += 1;
 state.history.push({ slot: state.slot, attempt: state.attempt, status: status ?? null, kind, detail });
 
+// Token usage and cost across all calls. Cost comes from a gateway cost header when present
+// (x-litellm-response-cost), otherwise from LLM_PRICE_*_PER_MTOK if configured.
+const usage = res.body?.usage || {};
+const usedSlot = state.slot;
+state.tokens_in = (state.tokens_in || 0) + (Number(usage.prompt_tokens) || 0);
+state.tokens_out = (state.tokens_out || 0) + (Number(usage.completion_tokens) || 0);
+const headerCost = Number((res.headers || {})['x-litellm-response-cost']);
+const priceIn = Number($env[`LLM_${usedSlot.toUpperCase()}_PRICE_INPUT_PER_MTOK`]) || 0;
+const priceOut = Number($env[`LLM_${usedSlot.toUpperCase()}_PRICE_OUTPUT_PER_MTOK`]) || 0;
+const callCost = !isNaN(headerCost) && (res.headers || {})['x-litellm-response-cost'] !== undefined
+  ? headerCost
+  : ((Number(usage.prompt_tokens) || 0) * priceIn + (Number(usage.completion_tokens) || 0) * priceOut) / 1e6;
+state.cost_usd = (state.cost_usd || 0) + callCost;
+
 // 2. What next?
 let decision = 'ok';
 let delay = 0;
@@ -129,6 +144,16 @@ if (kind !== 'ok') {
 }
 
 const summary = state.history.map((h) => `${h.slot}#${h.attempt}: ${h.detail}`).join(' | ');
+const llm = {
+  model_slot: usedSlot,
+  model: $env[`LLM_${usedSlot.toUpperCase()}_MODEL`] || null,
+  calls: state.calls,
+  fallback_used: usedSlot === 'fallback',
+  latency_ms: Date.now() - state.started_at,
+  tokens_in: state.tokens_in,
+  tokens_out: state.tokens_out,
+  cost_usd: Number(state.cost_usd.toFixed(8)),
+};
 return [
   {
     json: {
@@ -139,6 +164,7 @@ return [
       delay_s: delay,
       model_slot: extraction ? state.slot : null,
       extraction,
+      llm,
       reason: decision === 'give_up' ? `${reason}: ${summary}`.slice(0, 1000) : '',
     },
   },

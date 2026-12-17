@@ -25,8 +25,12 @@ const system = [
   'Personal data has been replaced with placeholders such as <EMAIL_ADDRESS>; do not try to guess it.',
   'Reply with one JSON object and nothing else, matching this JSON Schema:',
   JSON.stringify(SCHEMA),
-  'budget_band is in USD for the whole project; use "unknown" if no budget is stated.',
-  'summary: at most 300 characters, no names, emails or phone numbers.',
+  'Field definitions:',
+  '- intent: new_project = wants something built, automated or quoted; support = a problem or question about an existing service, automation or invoice; partnership = proposes a business collaboration (reselling, referrals, co-marketing, integrations, subcontracting work to us); job_application = a person looking for a job, internship or contract work with us; spam = unsolicited promotion, scams, or junk/test text; other = anything else (general questions, press, research).',
+  '- budget_band: total project budget converted to USD: under_5k (< 5,000), 5k_20k (5,000-19,999), 20k_50k (20,000-50,000), over_50k (> 50,000). Multiply recurring amounts by the stated duration. Use "unknown" if no budget is stated.',
+  '- urgency: high = needs action within about two weeks, something is broken in production, or the sender says urgent/ASAP; medium = a timeline of roughly two weeks to three months; low = no timeline, exploratory, or explicitly not urgent.',
+  '- summary: at most 300 characters, no names, emails or phone numbers.',
+  '- confidence: how sure you are about the intent label, from 0 to 1.',
 ].join('\n');
 
 const user = `<lead>\nCompany: ${lead.company || '(not given)'}\nMessage:\n${lead.masked_message}\n</lead>`;
@@ -37,8 +41,10 @@ const body = {
     { role: 'user', content: user },
   ],
   temperature: 0,
-  max_tokens: 400,
 };
+// No output cap by default: reasoning models spend part of max_tokens on hidden reasoning and can
+// return empty content when the cap is small. Set LLM_MAX_TOKENS to cap cost on non-reasoning models.
+if (Number($env.LLM_MAX_TOKENS) > 0) body.max_tokens = Number($env.LLM_MAX_TOKENS);
 const format = String($env.LLM_RESPONSE_FORMAT || 'json_schema');
 if (format === 'json_schema') {
   body.response_format = { type: 'json_schema', json_schema: { name: 'lead_extraction', strict: true, schema: SCHEMA } };

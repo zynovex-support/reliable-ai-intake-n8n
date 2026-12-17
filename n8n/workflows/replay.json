@@ -9,12 +9,12 @@
       "typeVersion": 1,
       "position": [
         0,
-        -360
+        -288.0
       ],
       "parameters": {
-        "content": "## Replay the dead-letter queue\n`POST /webhook/dlq/replay` with optional `{\"lead_key\": \"...\", \"limit\": 20}`. Each open entry is re-run through *Process lead*, which is idempotent: a stored extraction is reused and a lead that is already written is only marked resolved. Each entry is claimed (open -> replaying) first, so overlapping replays skip it.",
-        "width": 560,
-        "height": 170
+        "content": "## Replay the dead-letter queue\n`POST /webhook/dlq/replay` with optional `{\"lead_key\": \"...\", \"limit\": 20}`. Runs *Replay DLQ entries*.",
+        "width": 460,
+        "height": 130
       }
     },
     {
@@ -42,246 +42,48 @@
       "webhookId": "b44a7081-6a9a-5035-a8cc-916243b60d65"
     },
     {
-      "id": "151ee416-6b66-521e-bca2-72c262fd401c",
-      "name": "Open DLQ entries",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
+      "id": "0071fd34-70a4-5f65-a74c-bec36bd2a83f",
+      "name": "Replay options",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         240,
         0
       ],
       "parameters": {
-        "resource": "row",
-        "operation": "get",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "raiin_dlq",
-          "cachedResultName": "raiin_dlq"
-        },
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
+        "assignments": {
+          "assignments": [
             {
-              "keyName": "status",
-              "condition": "eq",
-              "keyValue": "open"
+              "id": "fa2dd377-99eb-5255-bb0b-e4e0fa42751f",
+              "name": "lead_key",
+              "value": "={{ ($json.body || {}).lead_key || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "02062663-fe35-5262-853e-c8e5e7709840",
+              "name": "limit",
+              "value": "={{ Number(($json.body || {}).limit) || 50 }}",
+              "type": "number"
             }
           ]
         },
-        "orderBy": true,
-        "orderByColumn": "id",
-        "orderByDirection": "ASC",
-        "returnAll": true
-      },
-      "alwaysOutputData": true
+        "options": {}
+      }
     },
     {
-      "id": "88a18944-63ce-53e5-b703-e39ceba1b534",
-      "name": "Select entries",
-      "type": "n8n-nodes-base.filter",
-      "typeVersion": 2.2,
+      "id": "9ce45af4-cd66-57ff-a711-ba4073e319b1",
+      "name": "Run replay",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
         480,
         0
       ],
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "bf4ce2a4-eada-58b1-905d-5853019e2c0d",
-              "leftValue": "={{ !!$json.lead_key && (!($('Replay webhook').first().json.body || {}).lead_key || $json.lead_key === $('Replay webhook').first().json.body.lead_key) }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "looseTypeValidation": true,
-        "options": {}
-      },
-      "alwaysOutputData": true
-    },
-    {
-      "id": "f3aecab8-0343-5b7e-b683-6672f0b56158",
-      "name": "Limit batch",
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
-      "position": [
-        720,
-        0
-      ],
-      "parameters": {
-        "maxItems": "={{ Number(($('Replay webhook').first().json.body || {}).limit || 50) }}"
-      }
-    },
-    {
-      "id": "ec3ada88-0032-55ea-99b7-3d0f346edf6c",
-      "name": "Claim entry",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        960,
-        0
-      ],
-      "parameters": {
-        "resource": "row",
-        "operation": "update",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "raiin_dlq",
-          "cachedResultName": "raiin_dlq"
-        },
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "id",
-              "condition": "eq",
-              "keyValue": "={{ $json.id }}"
-            },
-            {
-              "keyName": "status",
-              "condition": "eq",
-              "keyValue": "open"
-            }
-          ]
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "status": "replaying"
-          },
-          "matchingColumns": [],
-          "schema": [
-            {
-              "id": "lead_key",
-              "displayName": "lead_key",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": true
-            },
-            {
-              "id": "stage",
-              "displayName": "stage",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": true
-            },
-            {
-              "id": "reason",
-              "displayName": "reason",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": true
-            },
-            {
-              "id": "attempts",
-              "displayName": "attempts",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "number",
-              "readOnly": false,
-              "removed": true
-            },
-            {
-              "id": "status",
-              "displayName": "status",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": false
-            },
-            {
-              "id": "resolved_at",
-              "displayName": "resolved_at",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": true
-            }
-          ],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": false
-        },
-        "options": {}
-      },
-      "alwaysOutputData": true
-    },
-    {
-      "id": "a6ce0748-5e77-516d-95ae-5fa3fac7678d",
-      "name": "Anything to replay?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1200,
-        0
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "0c3d1b54-5f34-5494-a5e0-aed444169ad5",
-              "leftValue": "={{ !!$json.lead_key }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "looseTypeValidation": true,
-        "options": {}
-      }
-    },
-    {
-      "id": "b1698c5d-f6f8-5a5f-97e0-2a93679ed102",
-      "name": "Replay lead",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        1440,
-        -90.0
-      ],
-      "parameters": {
         "workflowId": {
           "__rl": true,
           "mode": "id",
-          "value": "raiinProcess0001"
+          "value": "raiinReplayCore1"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -291,26 +93,10 @@
           "attemptToConvertTypes": false,
           "convertFieldsToString": true
         },
-        "mode": "each",
+        "mode": "once",
         "options": {
           "waitForSubWorkflow": true
         }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "id": "12f5b8a6-c120-50ad-b4a4-eb7fc6eda0c5",
-      "name": "Collect results",
-      "type": "n8n-nodes-base.aggregate",
-      "typeVersion": 1,
-      "position": [
-        1680,
-        -90.0
-      ],
-      "parameters": {
-        "aggregate": "aggregateAllItemData",
-        "destinationFieldName": "results",
-        "options": {}
       }
     },
     {
@@ -319,29 +105,12 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        1920,
-        -90.0
+        720,
+        0
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { replayed: $json.results.length, results: $json.results.map(r => ({ lead_key: r.response?.lead_key, status: r.response?.status || 'error', error: r.error })) } }}",
-        "options": {
-          "responseCode": 200
-        }
-      }
-    },
-    {
-      "id": "c4a977e6-ee8b-556e-9f70-6e81ae74b652",
-      "name": "Respond nothing to replay",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
-      "position": [
-        1440,
-        144.0
-      ],
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { replayed: 0, results: [] } }}",
+        "responseBody": "={{ { replayed: $json.replayed, results: $json.results } }}",
         "options": {
           "responseCode": 200
         }
@@ -353,87 +122,25 @@
       "main": [
         [
           {
-            "node": "Open DLQ entries",
+            "node": "Replay options",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Open DLQ entries": {
+    "Replay options": {
       "main": [
         [
           {
-            "node": "Select entries",
+            "node": "Run replay",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Select entries": {
-      "main": [
-        [
-          {
-            "node": "Limit batch",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Limit batch": {
-      "main": [
-        [
-          {
-            "node": "Claim entry",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Claim entry": {
-      "main": [
-        [
-          {
-            "node": "Anything to replay?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Anything to replay?": {
-      "main": [
-        [
-          {
-            "node": "Replay lead",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Respond nothing to replay",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Replay lead": {
-      "main": [
-        [
-          {
-            "node": "Collect results",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Collect results": {
+    "Run replay": {
       "main": [
         [
           {

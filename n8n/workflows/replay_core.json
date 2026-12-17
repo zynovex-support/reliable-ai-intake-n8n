@@ -1,0 +1,475 @@
+{
+  "id": "raiinReplayCore1",
+  "name": "Replay DLQ entries",
+  "nodes": [
+    {
+      "id": "f4be158c-6fdd-5ce6-a1d2-46038eb7cf04",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## Replay open DLQ entries\nInput: optional `lead_key` and `limit`. Each entry is claimed (open -> replaying) before it is processed, so overlapping replays skip it. *Process lead* is idempotent: a stored extraction is reused and a lead that is already written is only resolved.",
+        "width": 560,
+        "height": 170
+      }
+    },
+    {
+      "id": "30954c8a-b5ca-5cef-9bb8-75fe10d8b0b7",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "a7ddc03d-3378-55d4-8f91-cd1a407caebd",
+      "name": "Open DLQ entries",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        },
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC",
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "708dfe57-d298-5065-b207-874b4ae09130",
+      "name": "Select entries",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf4ce2a4-eada-58b1-905d-5853019e2c0d",
+              "leftValue": "={{ !!$json.lead_key && (!$('Start').first().json.lead_key || $json.lead_key === $('Start').first().json.lead_key) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "907bd11c-459e-5f3f-8594-ef4928d5181f",
+      "name": "Limit batch",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "maxItems": "={{ Number($('Start').first().json.limit || 50) }}"
+      }
+    },
+    {
+      "id": "225ece38-3702-5fbf-a948-ce818ba4ebbc",
+      "name": "Claim entry",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "replaying"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "33d91990-e733-5195-a6af-550e36767b7a",
+      "name": "Anything to replay?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5f48c1c2-734e-5bc1-8eac-50352d418c5e",
+              "leftValue": "={{ !!$json.lead_key }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "22b241bc-e2ef-592d-868e-ca1d235743f1",
+      "name": "Replay lead",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        -90.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinProcess0001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b7055856-29d5-5572-bc8a-f24bb07d23ea",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        -90.0
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "results",
+        "options": {}
+      }
+    },
+    {
+      "id": "9642b348-3928-52e5-abb9-f8f077c9e76f",
+      "name": "Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        -90.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "251dc5e2-66d8-5c65-97ba-16ca93a9f258",
+              "name": "replayed",
+              "value": "={{ $json.results.length }}",
+              "type": "number"
+            },
+            {
+              "id": "b56d47dd-513b-5733-a9a6-c39a51663fc3",
+              "name": "results",
+              "value": "={{ $json.results.map(r => ({ lead_key: r.response?.lead_key, status: r.response?.status || 'error', error: r.error })) }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ecb7a471-aa05-501f-9dba-634cada86a38",
+      "name": "Nothing to replay",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        144.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "54e91b30-d31b-5b56-9527-375e4edcce35",
+              "name": "replayed",
+              "value": "={{ 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "48e4470d-f14b-509f-965b-44dd51e48964",
+              "name": "results",
+              "value": "={{ [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Open DLQ entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open DLQ entries": {
+      "main": [
+        [
+          {
+            "node": "Select entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select entries": {
+      "main": [
+        [
+          {
+            "node": "Limit batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit batch": {
+      "main": [
+        [
+          {
+            "node": "Claim entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim entry": {
+      "main": [
+        [
+          {
+            "node": "Anything to replay?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to replay?": {
+      "main": [
+        [
+          {
+            "node": "Replay lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing to replay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay lead": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -51,7 +51,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Validate and normalize one webhook submission. Never throws: invalid input becomes\n// { valid: false, errors: [...] } so the workflow can answer 400 with every problem at once.\nconst LIMITS = { name: 120, email: 254, company: 160, phone: 32, message: 4000, source: 200 };\nconst MAX_BODY_CHARS = 20000;\n\nconst req = $input.first().json;\nconst body = req.body;\nconst headers = req.headers || {};\nconst errors = [];\n\nconst clean = (v) =>\n  typeof v === 'string' ? v.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim() : v;\n\nfunction field(name, { required = false, min = 1 } = {}) {\n  const value = clean(body[name]);\n  if (value === undefined || value === null || value === '') {\n    if (required) errors.push({ field: name, error: 'required' });\n    return '';\n  }\n  if (typeof value !== 'string') {\n    errors.push({ field: name, error: 'must be a string' });\n    return '';\n  }\n  if (value.length < min) errors.push({ field: name, error: `must be at least ${min} characters` });\n  if (value.length > LIMITS[name]) errors.push({ field: name, error: `must be at most ${LIMITS[name]} characters` });\n  return value;\n}\n\nif (body === null || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: 'expected a JSON object' }] } }];\n}\nif (JSON.stringify(body).length > MAX_BODY_CHARS) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: `larger than ${MAX_BODY_CHARS} characters` }] } }];\n}\n\nconst name = field('name', { required: true }).replace(/\\s+/g, ' ');\nconst email = field('email', { required: true }).toLowerCase();\nconst company = field('company').replace(/\\s+/g, ' ');\nconst phone = field('phone');\nconst message = field('message', { required: true, min: 10 });\nconst source = field('source');\n\n// First character must be a letter or digit, so a valid email can never start a spreadsheet formula.\nconst EMAIL = /^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.[a-z]{2,24}$/;\nif (email && !EMAIL.test(email)) errors.push({ field: 'email', error: 'invalid email address' });\nif (phone && !/^\\+?[0-9 ().-]{6,31}$/.test(phone)) errors.push({ field: 'phone', error: 'invalid phone number' });\n\nconst idempotencyKey = headers['idempotency-key'];\nif (idempotencyKey !== undefined && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotencyKey)) {\n  errors.push({ field: 'Idempotency-Key', error: '8-128 characters from A-Z a-z 0-9 _ . : -' });\n}\n\nif (errors.length) return [{ json: { valid: false, errors } }];\n\n// The fingerprint identifies the content; the idempotency source identifies the request.\nconst fingerprintSource = [email, name, company, phone, message.replace(/\\s+/g, ' ').toLowerCase()].join('\\n');\nreturn [\n  {\n    json: {\n      valid: true,\n      errors: [],\n      lead: { name, email, company, phone, message, source },\n      guard_text: [name, company, message].filter(Boolean).join('\\n'),\n      fingerprint_source: fingerprintSource,\n      idempotency_source: idempotencyKey ? `header:${idempotencyKey}` : `body:${fingerprintSource}`,\n      idempotency_mode: idempotencyKey ? 'header' : 'payload_hash',\n    },\n  },\n];\n"
+        "jsCode": "// Validate and normalize one webhook submission. Never throws: invalid input becomes\n// { valid: false, errors: [...] } so the workflow can answer 400 with every problem at once.\nconst LIMITS = { name: 120, email: 254, company: 160, phone: 32, message: 4000, source: 200 };\nconst MAX_BODY_CHARS = 20000;\n\nconst req = $input.first().json;\nconst body = req.body;\nconst headers = req.headers || {};\nconst errors = [];\n\nconst clean = (v) =>\n  typeof v === 'string' ? v.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim() : v;\n\nfunction field(name, { required = false, min = 1 } = {}) {\n  const value = clean(body[name]);\n  if (value === undefined || value === null || value === '') {\n    if (required) errors.push({ field: name, error: 'required' });\n    return '';\n  }\n  if (typeof value !== 'string') {\n    errors.push({ field: name, error: 'must be a string' });\n    return '';\n  }\n  if (value.length < min) errors.push({ field: name, error: `must be at least ${min} characters` });\n  if (value.length > LIMITS[name]) errors.push({ field: name, error: `must be at most ${LIMITS[name]} characters` });\n  return value;\n}\n\nif (body === null || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: 'expected a JSON object' }] } }];\n}\nif (JSON.stringify(body).length > MAX_BODY_CHARS) {\n  return [{ json: { valid: false, errors: [{ field: 'body', error: `larger than ${MAX_BODY_CHARS} characters` }] } }];\n}\n\nconst name = field('name', { required: true }).replace(/\\s+/g, ' ');\nconst email = field('email', { required: true }).toLowerCase();\nconst company = field('company').replace(/\\s+/g, ' ');\nconst phone = field('phone');\nconst message = field('message', { required: true, min: 10 });\nconst source = field('source');\n\n// First character must be a letter or digit, so a valid email can never start a spreadsheet formula.\nconst EMAIL = /^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.[a-z]{2,24}$/;\nif (email && !EMAIL.test(email)) errors.push({ field: 'email', error: 'invalid email address' });\nif (phone && !/^\\+?[0-9 ().-]{6,31}$/.test(phone)) errors.push({ field: 'phone', error: 'invalid phone number' });\n\nconst idempotencyKey = headers['idempotency-key'];\nif (idempotencyKey !== undefined && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotencyKey)) {\n  errors.push({ field: 'Idempotency-Key', error: '8-128 characters from A-Z a-z 0-9 _ . : -' });\n}\n\nif (errors.length) return [{ json: { valid: false, errors } }];\n\n// W3C trace context from the caller, if any: lets the lead span join the caller's trace.\nconst traceparent = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/.test(headers.traceparent || '') ? headers.traceparent : '';\n\n// The fingerprint identifies the content; the idempotency source identifies the request.\nconst fingerprintSource = [email, name, company, phone, message.replace(/\\s+/g, ' ').toLowerCase()].join('\\n');\nreturn [\n  {\n    json: {\n      valid: true,\n      errors: [],\n      lead: { name, email, company, phone, message, source },\n      guard_text: [name, company, message].filter(Boolean).join('\\n'),\n      fingerprint_source: fingerprintSource,\n      idempotency_source: idempotencyKey ? `header:${idempotencyKey}` : `body:${fingerprintSource}`,\n      idempotency_mode: idempotencyKey ? 'header' : 'payload_hash',\n      traceparent,\n      received_ms: Date.now(),\n    },\n  },\n];\n"
       }
     },
     {
@@ -344,9 +344,223 @@
             "value": {
               "permissiveness": "balanced"
             }
+          },
+          "customRegex": {
+            "regex": [
+              {
+                "name": "PHONE_NUMBER",
+                "value": "/\\+\\d{1,3}[\\s.-]?\\(?\\d{1,4}\\)?(?:[\\s.-]?\\d{2,5}){2,4}\\b/g"
+              }
+            ]
           }
         }
       }
+    },
+    {
+      "id": "19857a7a-de4e-5d82-8e2e-23d9377731b3",
+      "name": "LLM jailbreak check on?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6b8010a2-1165-5f25-b075-bae879d8fc36",
+              "leftValue": "={{ $env.GUARDRAILS_LLM_JAILBREAK === 'true' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "23936724-5ff3-5e55-bbb9-47b63e30dc2c",
+      "name": "LLM jailbreak check",
+      "type": "@n8n/n8n-nodes-langchain.guardrails",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        144.0
+      ],
+      "parameters": {
+        "operation": "classify",
+        "text": "={{ $('Mask PII').first().json.guardrailsInput }}",
+        "guardrails": {
+          "jailbreak": {
+            "value": {
+              "threshold": 0.7
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "68344015-8f19-5b30-aa01-e3b03a31a674",
+      "name": "Guardrail model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        324.0
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GUARDRAILS_LLM_MODEL || $env.LLM_PRIMARY_MODEL }}"
+        },
+        "options": {
+          "temperature": 0,
+          "timeout": 15000,
+          "maxRetries": 1
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "raiinGuardLlm001",
+          "name": "Guardrail model (OpenAI-compatible)"
+        }
+      }
+    },
+    {
+      "id": "e2a8110a-eae8-5b4d-ab1d-03934795c1f6",
+      "name": "Check could not run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        216.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "af42192e-5785-5458-9785-ec0614b2b088",
+              "leftValue": "={{ ($json.checks || []).length > 0 && $json.checks.every(c => c.executionFailed) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "7b8e9aa0-5b28-53a9-93ef-70abcab41900",
+      "name": "Log guard error",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        324.0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_events",
+          "cachedResultName": "raiin_events"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "kind": "guard_error",
+            "lead_key": "",
+            "reason": "llm_jailbreak_check_failed_open",
+            "detail": "={{ String($json.error || JSON.stringify(($json.checks || []).map(c => c.exception))).slice(0, 300) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lead_key",
+              "displayName": "lead_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detail",
+              "displayName": "detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cb5cc4cc-52af-56c4-9991-89d38f4420e4",
+      "name": "Guards passed",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {}
     },
     {
       "id": "39c547fe-63bf-573e-9bf7-4b9c880dbb4a",
@@ -354,7 +568,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 1,
       "position": [
-        1200,
+        1920,
         0
       ],
       "parameters": {
@@ -371,7 +585,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 1,
       "position": [
-        1440,
+        2160,
         0
       ],
       "parameters": {
@@ -388,7 +602,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1680,
+        2400,
         0
       ],
       "parameters": {
@@ -406,7 +620,7 @@
             "lead_key": "={{ $json.lead_key }}",
             "fingerprint": "={{ $json.fingerprint }}",
             "status": "processing",
-            "payload": "={{ JSON.stringify({ ...(({ message, ...rest }) => rest)($('Validate input').first().json.lead), masked_message: $('Mask PII').first().json.guardrailsInput, received_at: $now.toISO(), idempotency_mode: $('Validate input').first().json.idempotency_mode }) }}",
+            "payload": "={{ JSON.stringify({ ...(({ message, ...rest }) => rest)($('Validate input').first().json.lead), masked_message: $('Mask PII').first().json.guardrailsInput, received_at: $now.toISO(), received_ms: $('Validate input').first().json.received_ms, traceparent: $('Validate input').first().json.traceparent, idempotency_mode: $('Validate input').first().json.idempotency_mode }) }}",
             "attempts": "={{ 0 }}"
           },
           "matchingColumns": [],
@@ -510,6 +724,16 @@
               "type": "string",
               "readOnly": false,
               "removed": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
             }
           ],
           "attemptToConvertTypes": false,
@@ -524,7 +748,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1920,
+        2640,
         0
       ],
       "parameters": {
@@ -558,7 +782,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2160,
+        2880,
         0
       ],
       "parameters": {
@@ -593,7 +817,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        2400,
+        3120,
         -90.0
       ],
       "parameters": {
@@ -618,24 +842,89 @@
       "onError": "continueErrorOutput"
     },
     {
+      "id": "45f2f269-f767-55d5-b6ee-d60ddc58426a",
+      "name": "Lead tracing on?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        -180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d76dbf41-1b1b-580d-a377-89370a20bc31",
+              "leftValue": "={{ !!$env.OTEL_LEAD_SPAN_ENDPOINT }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e5b62611-b394-5650-ae6d-a9baf9b1dce1",
+      "name": "Emit lead span",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3600,
+        -288.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinTelemetry01"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
       "id": "da845d77-ad8f-53d1-a415-c8618bc3c0d6",
       "name": "Respond with result",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        2640,
+        3840,
         -180
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ $json.response }}",
+        "responseBody": "={{ $('Process lead').first().json.response }}",
         "options": {
-          "responseCode": "={{ $json.response_code }}",
+          "responseCode": "={{ $('Process lead').first().json.response_code }}",
           "responseHeaders": {
             "entries": [
               {
                 "name": "X-Lead-Key",
-                "value": "={{ $json.response.lead_key }}"
+                "value": "={{ $('Process lead').first().json.response.lead_key }}"
               }
             ]
           }
@@ -648,7 +937,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2640,
+        3360,
         54.0
       ],
       "parameters": {
@@ -779,6 +1068,16 @@
               "type": "string",
               "readOnly": false,
               "removed": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
             }
           ],
           "attemptToConvertTypes": false,
@@ -793,7 +1092,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2880,
+        3600,
         54.0
       ],
       "parameters": {
@@ -904,7 +1203,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3120,
+        3840,
         54.0
       ],
       "parameters": {
@@ -921,7 +1220,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2400,
+        3120,
         270.0
       ],
       "parameters": {
@@ -952,7 +1251,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2640,
+        3360,
         270.0
       ],
       "parameters": {
@@ -987,7 +1286,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        2880,
+        3600,
         413.99999999999994
       ],
       "parameters": {
@@ -1004,7 +1303,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2880,
+        3600,
         270.0
       ],
       "parameters": {
@@ -1039,7 +1338,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3120,
+        3840,
         216.0
       ],
       "parameters": {
@@ -1068,7 +1367,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3120,
+        3840,
         360
       ],
       "parameters": {
@@ -1158,6 +1457,100 @@
         ]
       ]
     },
+    "Mask PII": {
+      "main": [
+        [
+          {
+            "node": "LLM jailbreak check on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM jailbreak check on?": {
+      "main": [
+        [
+          {
+            "node": "LLM jailbreak check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guards passed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM jailbreak check": {
+      "main": [
+        [
+          {
+            "node": "Guards passed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check could not run?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log guard error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check could not run?": {
+      "main": [
+        [
+          {
+            "node": "Log guard error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log injection reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log guard error": {
+      "main": [
+        [
+          {
+            "node": "Guards passed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardrail model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "LLM jailbreak check",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Log injection reject": {
       "main": [
         [
@@ -1169,7 +1562,7 @@
         ]
       ]
     },
-    "Mask PII": {
+    "Guards passed": {
       "main": [
         [
           {
@@ -1246,7 +1639,7 @@
       "main": [
         [
           {
-            "node": "Respond with result",
+            "node": "Lead tracing on?",
             "type": "main",
             "index": 0
           }
@@ -1254,6 +1647,35 @@
         [
           {
             "node": "Mark crashed lead queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead tracing on?": {
+      "main": [
+        [
+          {
+            "node": "Emit lead span",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond with result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit lead span": {
+      "main": [
+        [
+          {
+            "node": "Respond with result",
             "type": "main",
             "index": 0
           }

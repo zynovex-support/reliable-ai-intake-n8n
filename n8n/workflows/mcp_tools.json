@@ -1,0 +1,384 @@
+{
+  "id": "raiinMcpTools001",
+  "name": "MCP tool implementations",
+  "nodes": [
+    {
+      "id": "81a5f191-85ff-51c5-9384-21d948951d07",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tool",
+              "type": "string"
+            },
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "lead_key",
+              "type": "string"
+            },
+            {
+              "name": "limit",
+              "type": "number"
+            },
+            {
+              "name": "reason",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2a53116-cdd3-5d06-bc92-3679a68d49bf",
+      "name": "Load leads",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_leads",
+          "cachedResultName": "raiin_leads"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "ec3372b3-f187-51ec-822e-617633c10f0b",
+      "name": "Load dead letters",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_dlq",
+          "cachedResultName": "raiin_dlq"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "4c0b6436-cdea-5c20-bc90-fea0fcf49cec",
+      "name": "Load approvals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_approvals",
+          "cachedResultName": "raiin_approvals"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "f683966a-d351-5d13-95ba-53e35deb802c",
+      "name": "Run tool",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Implements the MCP tools over the data tables. Read-only, except that replay_dead_letter only\n// *requests* a replay: the replay itself runs after a human approves it (see \"Lead approval\").\n// Emails are partially masked: an agent can recognise a lead without copying the address around.\nconst args = $('Start').first().json;\nconst leads = $('Load leads').all().map((i) => i.json).filter((r) => r.id !== undefined);\nconst dlq = $('Load dead letters').all().map((i) => i.json).filter((r) => r.id !== undefined);\nconst approvals = $('Load approvals').all().map((i) => i.json).filter((r) => r.id !== undefined);\n\nconst maskEmail = (email) => {\n  const [user, domain] = String(email || '').split('@');\n  return domain ? `${user.slice(0, 1)}***@${domain}` : '';\n};\nconst parse = (text) => {\n  try {\n    return JSON.parse(text || 'null');\n  } catch (e) {\n    return null;\n  }\n};\nconst view = (row) => {\n  const p = parse(row.payload) || {};\n  const r = parse(row.result) || {};\n  return {\n    lead_key: row.lead_key,\n    status: row.status,\n    received_at: p.received_at || row.createdAt,\n    name: p.name,\n    email: maskEmail(p.email),\n    company: p.company || '',\n    intent: r.intent || null,\n    budget_band: r.budget_band || null,\n    urgency: r.urgency || null,\n    crm_record_id: row.crm_record_id || null,\n    attempts: row.attempts,\n  };\n};\nconst limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);\nconst out = (result, extra = {}) => [{ json: { result: JSON.stringify(result), ...extra } }];\n\nswitch (args.tool) {\n  case 'search_leads': {\n    const q = String(args.query || '').toLowerCase().trim();\n    const status = String(args.status || '').trim();\n    const found = leads\n      .map(view)\n      .filter((l) => !status || l.status === status)\n      .filter((l) => !q || [l.name, l.company, l.intent, l.lead_key].join(' ').toLowerCase().includes(q))\n      .reverse()\n      .slice(0, limit);\n    return out({ count: found.length, leads: found });\n  }\n  case 'get_lead_status': {\n    const row = [...leads].reverse().find((r) => r.lead_key === args.lead_key);\n    if (!row) return out({ error: `no lead with lead_key ${args.lead_key}` });\n    return out({\n      lead: view(row),\n      last_error: row.last_error || null,\n      dead_letters: dlq.filter((d) => d.lead_key === args.lead_key)\n        .map(({ stage, reason, status, attempts, createdAt }) => ({ stage, reason, status, attempts, created_at: createdAt })),\n      approvals: approvals.filter((a) => a.lead_key === args.lead_key)\n        .map(({ kind, status, channel, requested_at, responded_at, reviewer, reason }) =>\n          ({ kind, status, channel, requested_at, responded_at, reviewer, reason })),\n    });\n  }\n  case 'list_dead_letters': {\n    const status = String(args.status || 'open');\n    const entries = dlq.filter((d) => status === 'all' || d.status === status).reverse().slice(0, limit)\n      .map(({ lead_key, stage, reason, status: s, attempts, createdAt }) =>\n        ({ lead_key, stage, reason: String(reason).slice(0, 300), status: s, attempts, created_at: createdAt }));\n    return out({ count: entries.length, dead_letters: entries });\n  }\n  case 'replay_dead_letter': {\n    const entry = dlq.find((d) => d.lead_key === args.lead_key && d.status === 'open');\n    if (!entry) return out({ error: `no open dead letter for lead_key ${args.lead_key}` });\n    const pending = approvals.find((a) => a.lead_key === args.lead_key && a.kind === 'replay' && a.status === 'pending');\n    if (pending) return out({ status: 'pending_approval', message: 'A replay request for this lead is already waiting for approval.' });\n    return out(\n      {\n        status: 'pending_approval',\n        message: 'Replay requested. A human must approve it before anything is written.',\n      },\n      {\n        request_approval: true,\n        approval: {\n          kind: 'replay',\n          lead_key: args.lead_key,\n          title: `Replay dead letter (${entry.stage})`,\n          details: { stage: entry.stage, reason: String(entry.reason).slice(0, 300), requested_reason: args.reason || '' },\n        },\n      },\n    );\n  }\n  default:\n    return out({ error: `unknown tool ${args.tool}` });\n}\n"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "1b91e563-e65f-54fd-9769-2a7ec78ac45c",
+      "name": "Approval needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5f08e43d-079b-5c94-b92a-d3b8820e8cdf",
+              "leftValue": "={{ $json.request_approval === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9c9c53ba-7477-5b59-8fec-034eda592fdb",
+      "name": "Approval request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        -108.0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "14d90510-55f1-5a60-a95d-47991b2a6e12",
+              "name": "kind",
+              "value": "={{ $json.approval.kind }}",
+              "type": "string"
+            },
+            {
+              "id": "b106c417-842c-5f1a-ba44-7960942019c7",
+              "name": "lead_key",
+              "value": "={{ $json.approval.lead_key }}",
+              "type": "string"
+            },
+            {
+              "id": "60e5a6fc-5d1a-5b01-b628-c5fc08c4cc13",
+              "name": "title",
+              "value": "={{ $json.approval.title }}",
+              "type": "string"
+            },
+            {
+              "id": "d0901152-619b-5d3a-ae4c-ee353b7388db",
+              "name": "details",
+              "value": "={{ $json.approval.details }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c253566b-ce57-5291-82a2-c518d2772ff8",
+      "name": "Request approval",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        -108.0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "raiinApproval001"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "b643859f-5bf1-5a0c-b292-6bb39b015a16",
+      "name": "Tool result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6718c0c3-768a-5b43-9531-c9dc3d6d099d",
+              "name": "result",
+              "value": "={{ $('Run tool').first().json.result }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Load leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load leads": {
+      "main": [
+        [
+          {
+            "node": "Load dead letters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load dead letters": {
+      "main": [
+        [
+          {
+            "node": "Load approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load approvals": {
+      "main": [
+        [
+          {
+            "node": "Run tool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run tool": {
+      "main": [
+        [
+          {
+            "node": "Approval needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval needed?": {
+      "main": [
+        [
+          {
+            "node": "Approval request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tool result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval request": {
+      "main": [
+        [
+          {
+            "node": "Request approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request approval": {
+      "main": [
+        [
+          {
+            "node": "Tool result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "raiinErrorHandl1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -12,7 +12,7 @@
         -432.0
       ],
       "parameters": {
-        "content": "## Operations endpoints (header auth)\n`POST /webhook/ops/setup` creates the data tables (idempotent, called by the container on start). `GET /webhook/ops/state?table=leads|dlq|events|circuit` lists rows. `POST /webhook/ops/reset` clears all tables, only when `RAIIN_ALLOW_RESET=true` (test stack).",
+        "content": "## Operations endpoints (header auth)\n`POST /webhook/ops/setup` creates the data tables (idempotent, called by the container on start). `GET /webhook/ops/state?table=leads|dlq|events|circuit|approvals` lists rows. `POST /webhook/ops/reset` clears all tables, only when `RAIIN_ALLOW_RESET=true` (test stack).",
         "width": 620,
         "height": 170
       }
@@ -94,6 +94,10 @@
             },
             {
               "name": "last_error",
+              "type": "string"
+            },
+            {
+              "name": "approved_at",
               "type": "string"
             }
           ]
@@ -222,17 +226,79 @@
       }
     },
     {
-      "id": "721f2876-6d1f-5b08-a0ac-f4335abcfa36",
-      "name": "Respond setup",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
+      "id": "2122b4e3-ef49-52c2-b3d6-547c6a19043c",
+      "name": "Create raiin_approvals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
       "position": [
         1200,
         0
       ],
       "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "raiin_approvals",
+        "columns": {
+          "column": [
+            {
+              "name": "lead_key",
+              "type": "string"
+            },
+            {
+              "name": "kind",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "channel",
+              "type": "string"
+            },
+            {
+              "name": "execution_id",
+              "type": "string"
+            },
+            {
+              "name": "resume_url",
+              "type": "string"
+            },
+            {
+              "name": "requested_at",
+              "type": "string"
+            },
+            {
+              "name": "responded_at",
+              "type": "string"
+            },
+            {
+              "name": "reviewer",
+              "type": "string"
+            },
+            {
+              "name": "reason",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "721f2876-6d1f-5b08-a0ac-f4335abcfa36",
+      "name": "Respond setup",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { ok: true, tables: [\"raiin_leads\", \"raiin_dlq\", \"raiin_circuit\", \"raiin_events\"] } }}",
+        "responseBody": "={{ { ok: true, tables: [\"raiin_leads\", \"raiin_dlq\", \"raiin_circuit\", \"raiin_events\", \"raiin_approvals\"] } }}",
         "options": {
           "responseCode": 200
         }
@@ -282,7 +348,7 @@
           "conditions": [
             {
               "id": "b8e39208-7b58-5ca2-bfc4-55f706b0a891",
-              "leftValue": "={{ ['leads', 'dlq', 'events', 'circuit'].includes($json.query.table) }}",
+              "leftValue": "={{ ['leads', 'dlq', 'events', 'circuit', 'approvals'].includes($json.query.table) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -366,7 +432,7 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { error: 'table must be one of leads, dlq, events, circuit' } }}",
+        "responseBody": "={{ { error: 'table must be one of leads, dlq, events, circuit, approvals' } }}",
         "options": {
           "responseCode": 400
         }
@@ -512,12 +578,32 @@
       }
     },
     {
+      "id": "4d66487a-7a66-544f-8592-02f9472da1ab",
+      "name": "Clear raiin_approvals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        486.00000000000006
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "raiin_approvals",
+          "cachedResultName": "raiin_approvals"
+        }
+      }
+    },
+    {
       "id": "7b58d2ed-9b4c-56f4-8491-8420f97bf95b",
       "name": "Respond reset",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        1440,
+        1680,
         486.00000000000006
       ],
       "parameters": {
@@ -592,6 +678,17 @@
       ]
     },
     "Create raiin_events": {
+      "main": [
+        [
+          {
+            "node": "Create raiin_approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create raiin_approvals": {
       "main": [
         [
           {
@@ -716,6 +813,17 @@
       ]
     },
     "Clear raiin_events": {
+      "main": [
+        [
+          {
+            "node": "Clear raiin_approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear raiin_approvals": {
       "main": [
         [
           {

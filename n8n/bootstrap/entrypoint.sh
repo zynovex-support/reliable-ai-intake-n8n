@@ -30,7 +30,8 @@ cli() {
 
 # Secrets are only needed to render credentials; the n8n server process does not get them,
 # so workflow expressions ($env) cannot read API keys.
-SECRET_VARS="INTAKE_API_KEY LLM_PRIMARY_API_KEY LLM_FALLBACK_API_KEY SHEETS_ACCESS_TOKEN HUBSPOT_ACCESS_TOKEN GOOGLE_SA_PRIVATE_KEY"
+SECRET_VARS="INTAKE_API_KEY LLM_PRIMARY_API_KEY LLM_FALLBACK_API_KEY SHEETS_ACCESS_TOKEN HUBSPOT_ACCESS_TOKEN
+GOOGLE_SA_PRIVATE_KEY MCP_BEARER_TOKEN TELEGRAM_BOT_TOKEN GUARDRAILS_LLM_API_KEY APPROVAL_API_KEY"
 start_n8n() {
   set --
   for v in $SECRET_VARS; do set -- "$@" -u "$v"; done
@@ -57,7 +58,8 @@ log "importing and publishing workflows"
 node "$SRC/bootstrap/prepare-workflows.mjs" "$SRC/workflows" "$DATA/raiin-workflows"
 cli import:workflow --separate --input="$DATA/raiin-workflows"
 # Sub-workflows first: n8n refuses to publish a workflow whose sub-workflows are unpublished.
-for name in alert errors sheets hubspot process intake replay ops; do
+for name in alert errors sheets hubspot telemetry approval process replay_core replay sweep_core sweeper intake \
+  mcp_tools mcp ops; do
   id=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).id' "$SRC/workflows/$name.json")
   cli publish:workflow --id="$id"
 done

@@ -25,6 +25,31 @@ const credentials = [
   // Placeholders keep the adapters importable when that CRM is not used.
   bearer('raiinSheetsTok01', 'Google Sheets access token', env.SHEETS_ACCESS_TOKEN || 'not-configured'),
   bearer('raiinHubspotTok1', 'HubSpot private app token', env.HUBSPOT_ACCESS_TOKEN || 'not-configured'),
+  bearer('raiinMcpToken001', 'MCP bearer token', required('MCP_BEARER_TOKEN')),
+  {
+    id: 'raiinApproverKey',
+    name: 'Approval reviewer key',
+    type: 'httpHeaderAuth',
+    data: { name: 'X-API-Key', value: required('APPROVAL_API_KEY') },
+  },
+  {
+    id: 'raiinGuardLlm001',
+    name: 'Guardrail model (OpenAI-compatible)',
+    type: 'openAiApi',
+    data: {
+      apiKey: env.GUARDRAILS_LLM_API_KEY || env.LLM_PRIMARY_API_KEY || 'not-configured',
+      url: env.GUARDRAILS_LLM_BASE_URL || env.LLM_PRIMARY_BASE_URL || 'https://api.openai.com/v1',
+    },
+  },
+  {
+    id: 'raiinTelegram001',
+    name: 'Telegram bot',
+    type: 'telegramApi',
+    data: {
+      accessToken: env.TELEGRAM_BOT_TOKEN || 'not-configured',
+      baseUrl: env.TELEGRAM_API_BASE_URL || 'https://api.telegram.org',
+    },
+  },
 ];
 
 if (env.SHEETS_AUTH === 'google_service_account') {
