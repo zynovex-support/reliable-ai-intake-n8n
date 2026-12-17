@@ -22,6 +22,7 @@ import urllib.request
 N8N = os.environ.get("RAIIN_N8N_URL", "http://127.0.0.1:5678")
 LLM = os.environ.get("RAIIN_MOCK_LLM_URL", "http://127.0.0.1:19001")
 SHEETS = os.environ.get("RAIIN_MOCK_SHEETS_URL", "http://127.0.0.1:19002")
+OTLP = os.environ.get("RAIIN_OTLP_URL", "http://127.0.0.1:4318/v1/traces")
 KEY = os.environ.get("RAIIN_INTAKE_API_KEY", "test-intake-key")
 APPROVER_KEY = os.environ.get("RAIIN_APPROVAL_API_KEY", "test-approval-key")
 
@@ -36,13 +37,34 @@ def call(method, url, body=None, headers=None):
         return err.code, json.loads(err.read() or b"null")
 
 
+def export_caller_span(trace_id, span_id, start_ns, end_ns, status):
+    """Act like the website backend: export the span whose ID went out in `traceparent`, so the trace
+    has its root and Jaeger shows it as complete. Silently skipped when no collector is running."""
+    span = {"traceId": trace_id, "spanId": span_id, "name": "POST /contact (website form)", "kind": 3,
+            "startTimeUnixNano": str(start_ns), "endTimeUnixNano": str(end_ns),
+            "attributes": [{"key": "http.response.status_code", "value": {"intValue": str(status)}}]}
+    body = {"resourceSpans": [{"resource": {"attributes": [{"key": "service.name",
+                                                            "value": {"stringValue": "website-form"}}]},
+                               "scopeSpans": [{"scope": {"name": "demo"}, "spans": [span]}]}]}
+    try:
+        call("POST", OTLP, body)
+    except OSError:
+        pass
+
+
 def submit(lead, idem=None, trace=True):
     headers = {"X-API-Key": KEY}
     if idem:
         headers["Idempotency-Key"] = idem
+    trace_id, span_id = secrets.token_hex(16), secrets.token_hex(8)
     if trace:
-        headers["traceparent"] = f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
-    return call("POST", f"{N8N}/webhook/leads", lead, headers)
+        headers["traceparent"] = f"00-{trace_id}-{span_id}-01"
+    start = time.time_ns()
+    status, body = call("POST", f"{N8N}/webhook/leads", lead, headers)
+    if trace:
+        # The lead span is exported a moment after the response; keep the root open past it.
+        export_caller_span(trace_id, span_id, start, time.time_ns() + 50_000_000, status)
+    return status, body
 
 
 def lead(**kw):

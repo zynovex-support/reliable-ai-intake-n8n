@@ -313,7 +313,9 @@ as lead approvals; the replay runs only after a person approves it.
 `make obs` starts the test stack with an OpenTelemetry collector and Jaeger at
 http://localhost:16686. For the real profile, add the `obs` profile and set `N8N_OTEL_ENABLED=true`
 and `OTEL_LEAD_SPAN_ENDPOINT=http://otel-collector:4318/v1/traces` in `.env`. Services: `n8n`
-(workflow and node spans) and `raiin-lead-intake` (one span per lead).
+(workflow and node spans) and `raiin-lead-intake` (one span per lead). If the caller sends a `traceparent`, it should also export
+its own span (as `scripts/demo.py` does through the collector's OTLP port 127.0.0.1:4318); otherwise
+Jaeger marks the trace incomplete because the parent span is missing.
 
 ## Security model
 

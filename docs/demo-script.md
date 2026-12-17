@@ -24,7 +24,7 @@ separately with the `real` profile (`APPROVAL_CHANNEL=telegram`, your own bot to
 | 0:38-0:50 | Step 5: high-value lead held; Telegram message with Approve / Decline; tap Approve; row appears | "Big deals and low-confidence answers wait for a human. One tap in Telegram, and it's written exactly once." |
 | 0:50-1:00 | Step 6-7: Sheets returns 503 -> 202 queued, alert; replay -> one row | "CRM down: the lead goes to a dead-letter queue with an alert. Replay writes it exactly once." |
 | 1:00-1:10 | `reports/evaluation.md`: accuracy table and confusion matrix, strong vs cheap | "Fifty labelled synthetic leads, two models: accuracy, latency and cost per lead. CI fails if accuracy drops." |
-| 1:10-1:20 | Jaeger: one trace with the n8n workflow spans and the `lead accepted` span (model, attempts, fallback, latency) | "Every lead is one trace: which model answered, how many attempts, how long it took." |
+| 1:10-1:20 | Jaeger: one complete trace (the form backend's root span, the n8n workflow spans and the `lead accepted` span (model, attempts, fallback, latency) | "Every lead is one trace: which model answered, how many attempts, how long it took." |
 | 1:20-1:30 | `reports/acceptance.md` scrolled; closing card with repo name | "Every failure mode in this video is an automated test. Link in the description." |
 
 Optional extra (if time allows): an MCP client (Claude Desktop or the MCP inspector) calling

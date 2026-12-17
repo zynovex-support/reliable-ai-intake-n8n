@@ -131,6 +131,9 @@ services:
     image: otel/opentelemetry-collector-contrib:0.167.0
     profiles: [obs]
     command: ["--config=/etc/otelcol/config.yaml"]
+    # OTLP/HTTP for callers that put the lead into their own trace (scripts/demo.py does).
+    ports:
+      - "127.0.0.1:4318:4318"
     volumes:
       - ./obs/otel-collector.yaml:/etc/otelcol/config.yaml:ro
     depends_on: [jaeger]

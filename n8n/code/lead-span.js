@@ -49,7 +49,10 @@ const span = {
   kind: 2,
   startTimeUnixNano: nanos(startMs),
   endTimeUnixNano: nanos(Math.max(Date.now(), startMs + 1)),
-  attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: toOtlp(value) })),
+  // Empty strings are left out (for example lead.stage on an accepted lead) instead of showing as blanks.
+  attributes: Object.entries(attributes)
+    .filter(([, value]) => value !== '')
+    .map(([key, value]) => ({ key, value: toOtlp(value) })),
   status: { code: ok ? 1 : 2, message: ok ? '' : response.stage || response.status || '' },
 };
 if (parent) span.parentSpanId = parent[2];
