@@ -1,6 +1,6 @@
 # Real-model smoke test
 
-Run `20261217175143` at 2026-12-17 17:51 UTC: three synthetic leads sent through the `real` profile.
+Run `20261217190645` at 2026-12-17 19:06 UTC: three synthetic leads sent through the `real` profile.
 
 - LLM: OpenAI-compatible gateway, primary model `strong`, fallback model `cheap`, `LLM_RESPONSE_FORMAT=json_schema`
 - CRM: `sheets` adapter against the mock server (no real CRM credentials in this run)
@@ -10,9 +10,9 @@ Run `20261217175143` at 2026-12-17 17:51 UTC: three synthetic leads sent through
 
 | Lead | HTTP | Time | Model | Intent | Budget | Urgency | Confidence | Needs review | CRM action | Schema check |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 200 | 4.5 s | primary | new_project | 5k_20k | high | 0.98 | false | created | valid |
-| 2 | 200 | 2.6 s | primary | support | unknown | high | 0.96 | false | created | valid |
-| 3 | 200 | 2.4 s | primary | partnership | unknown | low | 0.95 | false | created | valid |
+| 1 | 200 | 4.2 s | primary | new_project | 5k_20k | medium | 0.98 | false | created | valid |
+| 2 | 200 | 2.3 s | primary | support | unknown | high | 0.95 | false | created | valid |
+| 3 | 200 | 2.1 s | primary | partnership | unknown | low | 0.95 | false | created | valid |
 
 ## Transcript
 
@@ -37,12 +37,12 @@ Message text the model received (after PII masking):
 We have 4 dental offices and our website form submissions sit in an inbox for days. We want every request classified and pushed into HubSpot with the urgent ones flagged. Budget is roughly $12k and we'd like it live before March. You can also text me at <PHONE_NUMBER>.
 ```
 
-Response (HTTP 200, 4.5 s):
+Response (HTTP 200, 4.2 s):
 
 ```json
 {
   "status": "accepted",
-  "lead_key": "b7c5f1224fff4084bb88b9420df762ea771d8b5833b752cccf2ff8fc7ada292e",
+  "lead_key": "5797bd215456a5309795f4a5bed4911c70d8b16b4b9badeeccc8f4e7b246dac1",
   "crm": {
     "target": "sheets",
     "action": "created",
@@ -51,12 +51,22 @@ Response (HTTP 200, 4.5 s):
   "extraction": {
     "intent": "new_project",
     "budget_band": "5k_20k",
-    "urgency": "high",
-    "summary": "Multi-location dental group wants website form submissions classified and routed into HubSpot, with urgent requests flagged. Budget is about $12k and they want it live before March.",
+    "urgency": "medium",
+    "summary": "Multi-location dental group wants website form submissions classified and routed into HubSpot, with urgent requests flagged. Stated budget is about $12k and they want it live before March.",
     "confidence": 0.98
   },
   "needs_review": false,
-  "model_slot": "primary"
+  "model_slot": "primary",
+  "llm": {
+    "model_slot": "primary",
+    "model": "strong",
+    "calls": 1,
+    "fallback_used": false,
+    "latency_ms": 3759,
+    "tokens_in": 707,
+    "tokens_out": 72,
+    "cost_usd": 0.0028475
+  }
 }
 ```
 
@@ -80,12 +90,12 @@ Message text the model received (after PII masking):
 Our n8n workflow that sends contact forms to Claude and then to Google Sheets keeps breaking when the AI step returns nothing. It is costing us leads every week. Can you fix it this week? Happy to pay for a quick audit first.
 ```
 
-Response (HTTP 200, 2.6 s):
+Response (HTTP 200, 2.3 s):
 
 ```json
 {
   "status": "accepted",
-  "lead_key": "bdbcc1c07bc6a79477d2f4b6ed8729ec4d624e47f71e46f31aed414b5a4e2130",
+  "lead_key": "b02c813f8755d71a3f5ed1e741fae42d110891dcebe87f0759cc943a50146e1b",
   "crm": {
     "target": "sheets",
     "action": "created",
@@ -95,11 +105,21 @@ Response (HTTP 200, 2.6 s):
     "intent": "support",
     "budget_band": "unknown",
     "urgency": "high",
-    "summary": "The lead needs urgent help fixing a broken n8n workflow involving AI output and Google Sheets. They are open to a paid quick audit and want it addressed this week.",
-    "confidence": 0.96
+    "summary": "The sender reports an n8n workflow failure when an AI step returns empty output, causing lost leads. They want it fixed this week and are open to paying for a quick audit first.",
+    "confidence": 0.95
   },
   "needs_review": false,
-  "model_slot": "primary"
+  "model_slot": "primary",
+  "llm": {
+    "model_slot": "primary",
+    "model": "strong",
+    "calls": 1,
+    "fallback_used": false,
+    "latency_ms": 1820,
+    "tokens_in": 696,
+    "tokens_out": 69,
+    "cost_usd": 0.002775
+  }
 }
 ```
 
@@ -123,12 +143,12 @@ Message text the model received (after PII masking):
 Hi, I'm a freelance automation developer looking for subcontracting work on n8n and Make projects. Portfolio available on request. My email is <EMAIL_ADDRESS>.
 ```
 
-Response (HTTP 200, 2.4 s):
+Response (HTTP 200, 2.1 s):
 
 ```json
 {
   "status": "accepted",
-  "lead_key": "c03400084b3af01d6213959d50cdb7467d17f085516e33f7603bef0642acc473",
+  "lead_key": "228f7cb1f9cad9fecff5155b3a88b5f7e6616bd40db1f347426a29a66a4440d8",
   "crm": {
     "target": "sheets",
     "action": "created",
@@ -142,6 +162,16 @@ Response (HTTP 200, 2.4 s):
     "confidence": 0.95
   },
   "needs_review": false,
-  "model_slot": "primary"
+  "model_slot": "primary",
+  "llm": {
+    "model_slot": "primary",
+    "model": "strong",
+    "calls": 1,
+    "fallback_used": false,
+    "latency_ms": 1904,
+    "tokens_in": 680,
+    "tokens_out": 57,
+    "cost_usd": 0.002555
+  }
 }
 ```

@@ -18,10 +18,10 @@ checked two ways: the documentation, and the node/type list exported from the pi
 |---|---|---|---|
 | **Guardrails node** (prompt injection, PII) | Yes, `@n8n/n8n-nodes-langchain.guardrails` v1 and v2 | [Guardrails node docs](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-langchain.guardrails/); node type in `export:nodes` | Yes: *Check Text for Violations* with custom regex rules for injection, *Sanitize Text* for PII |
 | **Data Tables** | Yes, `n8n-nodes-base.dataTable` v1.1 (row insert/get/update/upsert/delete, table create/clear) | [Data tables](https://docs.n8n.io/build/work-with-data/data-tables.md), [Data Table node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/) | Yes: leads/idempotency, DLQ, circuit breaker, events |
-| **Evaluations** | Yes, `evaluation` v4.6–4.8 and `evaluationTrigger` nodes; public API endpoints | [Evaluation node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.evaluation/), [quick evaluations](https://docs.n8n.io/build/integrate-ai/test-and-improve-ai-workflows/run-quick-evaluations.md), [API](https://docs.n8n.io/connect/n8n-api/build-and-run/evaluations.md) | Not yet (stage 2 candidate: extraction quality dataset) |
-| **MCP Server Trigger** | Yes, `@n8n/n8n-nodes-langchain.mcpTrigger` v1–2.1 | [MCP Server Trigger docs](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-langchain.mcptrigger/) | Not yet (stage 2 candidate: expose DLQ/replay as MCP tools) |
-| **OpenTelemetry tracing** | Yes, `dist/modules/otel`; `N8N_OTEL_ENABLED`, `N8N_OTEL_EXPORTER_OTLP_ENDPOINT`, … (standard `OTEL_*` also read) | [Trace executions with OpenTelemetry](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry.md), [env vars](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/opentelemetry.md) | Not yet (stage 2 candidate) |
-| **HITL tool approval / Send and Wait** | Yes: `sendAndWait` operation on Slack, Gmail, Outlook, Teams, Telegram, Discord, Google Chat, WhatsApp, Email, Chat; `*HitlTool` nodes for AI-agent tool approval | [Human-in-the-loop for tools](https://docs.n8n.io/build/integrate-ai/ai-examples/human-in-the-loop-for-tools.md); changelog entry "Capture who approved and when in human-in-the-loop steps" | Not used (no outbound messages in this demo) |
+| **Evaluations** | Yes, `evaluation` v4.6–4.8 and `evaluationTrigger` nodes; public API endpoints | [Evaluation node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.evaluation/), [quick evaluations](https://docs.n8n.io/build/integrate-ai/test-and-improve-ai-workflows/run-quick-evaluations.md), [API](https://docs.n8n.io/connect/n8n-api/build-and-run/evaluations.md) | Not used, see finding 13; a scripted evaluator drives the same webhook |
+| **MCP Server Trigger** | Yes, `@n8n/n8n-nodes-langchain.mcpTrigger` v1–2.1 | [MCP Server Trigger docs](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-langchain.mcptrigger/) | Yes: `MCP server: lead tools` (Bearer auth, 3 read tools + 1 approval-gated tool) |
+| **OpenTelemetry tracing** | Yes, `dist/modules/otel`; `N8N_OTEL_ENABLED`, `N8N_OTEL_EXPORTER_OTLP_ENDPOINT`, … (standard `OTEL_*` also read) | [Trace executions with OpenTelemetry](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry.md), [env vars](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/opentelemetry.md) | Yes, optional `obs` profile (collector + Jaeger) plus one custom lead span, see finding 14 |
+| **HITL tool approval / Send and Wait** | Yes: `sendAndWait` operation on Slack, Gmail, Outlook, Teams, Telegram, Discord, Google Chat, WhatsApp, Email, Chat; `*HitlTool` nodes for AI-agent tool approval | [Human-in-the-loop for tools](https://docs.n8n.io/build/integrate-ai/ai-examples/human-in-the-loop-for-tools.md); changelog entry "Capture who approved and when in human-in-the-loop steps" | Yes: Telegram Send-and-Wait (Approve/Decline) or a Wait node resumed by a webhook; MCP has no built-in approval (finding 11) |
 | **Error Workflow** (Error Trigger) | Yes, `errorTrigger` v1 + workflow setting `errorWorkflow` | [Handle errors gracefully](https://docs.n8n.io/build/flow-logic/handle-errors-gracefully.md) | Yes |
 | **Retry on fail / error output** | Yes (node settings `retryOnFail`, `maxTries`, `waitBetweenTries`, `onError: continueErrorOutput`) | same | Yes, on idempotent CRM reads/updates and sub-workflow calls |
 | **Structured Output Parser** | Yes, `outputParserStructured` v1–1.3 | node type list | **No**, see finding 1 |
@@ -69,3 +69,43 @@ checked two ways: the documentation, and the node/type list exported from the pi
 8. **Data Tables have no unique constraint.** Idempotency uses insert-then-check: every request
    inserts a claim row, then reads the earliest row for the key; only the request that owns the
    earliest row processes the lead. Tested with five concurrent identical requests.
+
+## Stage 2 findings
+
+9. **Wait deadlines are checked about once a minute.** A Wait node (or Send-and-Wait) with a 12 s
+   limit resumed 12-72 s after it started waiting in our tests: n8n's wait tracker polls for due
+   executions every 60 s. Approval timeouts are therefore accurate to about a minute.
+10. **Send-and-Wait links ignore bots.** Opening an approval link with a `curl` or `python-urllib`
+    user agent returns an empty 200 and does not resume the execution (n8n filters link-preview bots).
+    Good for Telegram link previews; tests must present a browser user agent.
+11. **The MCP Server Trigger has no tool approval in 3.6.6.** The `*HitlTool` nodes gate tools of the
+    AI Agent node; the MCP trigger source (`nodes/mcp/McpTrigger`) contains no approval logic. The
+    write tool `replay_dead_letter` therefore only files an approval request through the same approval
+    workflow the CRM gate uses, and the replay runs after a person approves it.
+12. **Publishing refuses unpublished sub-workflows, so cycles cannot be published.** *Process lead* calls
+    *Lead approval*, which calls *Process lead* after an approval. The back edge names its target with an
+    expression (`={{ 'raiinProcess0001' }}`), which publish-time validation does not resolve.
+13. **Evaluations need the public API or the editor.** A test run starts from the editor or from
+    `POST /api/v1/workflows/{id}/test-runs` with an API key that has the `testRun:create` scope; API keys
+    belong to a user and cannot be created from the CLI, so a headless CI run would have to script the
+    owner sign-up and key creation through internal REST endpoints. `scripts/evaluate.py` sends the golden
+    set through the production webhook instead, which also measures validation, guardrails and retries.
+14. **Tracing works without a license; custom span attributes do not.** `N8N_OTEL_ENABLED` exports
+    workflow and node spans, and an inbound W3C `traceparent` on the webhook becomes their parent.
+    Custom span attributes (model, attempts, ...) are Enterprise-only, so a small workflow posts one
+    extra OTLP/HTTP JSON span per lead into the caller's trace.
+15. **Renaming an MCP trigger path on an existing volume** left the old webhook rows behind ("path is
+    already taken"). Start from a fresh volume (`make clean`) after changing webhook paths or data table
+    columns; the data tables are created with `createIfNotExists` and are not migrated.
+16. **A resume webhook can answer 409 for a moment.** The approval request is sent just before the
+    execution starts waiting, so an immediate reply can get 409; reviewers' tools should retry briefly.
+17. **Guardrails "continue on error" reports a failed LLM check on the Fail output** with
+    `executionFailed: true` instead of the error output. The intake treats that as "check could not run"
+    (logged, fail-open, because the regex rules already passed) rather than as a detected attack.
+18. **Rate limits on evaluation keys.** The gateway key used for the real-model evaluation allowed 10
+    requests per minute, so `scripts/evaluate.py` spaces leads 7 s apart in real mode.
+19. **Reasoning models and `max_tokens`.** With `max_tokens: 400`, the small evaluation model (a
+    reasoning model) returned empty content with `finish_reason=length` on every lead: hidden reasoning
+    used the whole budget. The request no longer sets an output cap by default (`LLM_MAX_TOKENS` is
+    optional) and the DLQ reason now includes the finish reason. The workflow itself behaved correctly
+    during that run: retries, no CRM writes, DLQ entries, circuit breaker open after three leads.
