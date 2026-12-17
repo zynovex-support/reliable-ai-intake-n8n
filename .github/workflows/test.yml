@@ -11,7 +11,7 @@ concurrency:
 jobs:
   acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -19,6 +19,10 @@ jobs:
           python-version: "3.13"
       - name: Acceptance suite (n8n + mocks, both CRM targets)
         run: ./scripts/test.sh
+      - name: Evaluation gate against the deterministic mock model
+        run: |
+          APPROVAL_CHANNEL=webhook CRM_TARGET=sheets docker compose -p raiin --profile test up -d --wait --wait-timeout 300 n8n-test
+          .venv/bin/python scripts/evaluate.py --mode mock --gate
       - name: Upload acceptance report
         if: always()
         uses: actions/upload-artifact@v7
@@ -26,6 +30,7 @@ jobs:
           name: acceptance-report
           path: |
             reports/acceptance.md
+            reports/evaluation-mock.md
             reports/raw/
           if-no-files-found: warn
       - name: Stop stack

@@ -21,9 +21,15 @@ N8N = os.environ.get("RAIIN_N8N_URL", "http://127.0.0.1:5678")
 LLM = os.environ.get("RAIIN_MOCK_LLM_URL", "http://127.0.0.1:19001")
 SHEETS = os.environ.get("RAIIN_MOCK_SHEETS_URL", "http://127.0.0.1:19002")
 HUBSPOT = os.environ.get("RAIIN_MOCK_HUBSPOT_URL", "http://127.0.0.1:19003")
+TELEGRAM = os.environ.get("RAIIN_MOCK_TELEGRAM_URL", "http://127.0.0.1:19004")
+MCP_URL = os.environ.get("RAIIN_MCP_URL", f"{N8N}/mcp/lead-tools")
+MCP_TOKEN = os.environ.get("RAIIN_MCP_TOKEN", "test-mcp-token")
+GUARD_MODEL = "mock-guard"
+APPROVAL_CHANNEL = os.environ.get("APPROVAL_CHANNEL", "webhook")
 API_KEY = os.environ.get("RAIIN_INTAKE_API_KEY", "test-intake-key")
 CRM_TARGET = os.environ.get("CRM_TARGET", "sheets")
 RAW_DIR = Path(__file__).resolve().parent.parent / "reports" / "raw"
+PHASE = os.environ.get("RAIIN_PHASE", CRM_TARGET)
 
 
 @dataclass
@@ -40,7 +46,7 @@ def request(method: str, url: str, body: Any = None, headers: dict[str, str] | N
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     for k, v in (headers or {}).items():
-        req.add_header(k, v)
+        req.add_header(k.capitalize() if k.lower() == "user-agent" else k, v)
     started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -96,8 +102,14 @@ def llm_script(queue: list[dict[str, Any]] | None = None, default: dict[str, Any
     request("POST", f"{LLM}/_control", {"queue": queue or [], "default": default})
 
 
-def llm_calls() -> list[dict[str, Any]]:
-    return [e for e in request("GET", f"{LLM}/_log").body if e["path"].endswith("/chat/completions")]
+def llm_calls(include_guard: bool = False) -> list[dict[str, Any]]:
+    """Chat completion calls of the extraction models (the guardrail model is excluded by default)."""
+    return [e for e in request("GET", f"{LLM}/_log").body if e["path"].endswith("/chat/completions")
+            and (include_guard or (e.get("body") or {}).get("model") != GUARD_MODEL)]
+
+
+def guard_calls() -> list[dict[str, Any]]:
+    return [e for e in llm_calls(include_guard=True) if (e.get("body") or {}).get("model") == GUARD_MODEL]
 
 
 def crm_script(queue: list[dict[str, Any]] | None = None, default: dict[str, Any] | None = None) -> None:
@@ -125,8 +137,13 @@ def crm_writes() -> list[dict[str, Any]]:
     return [e for e in log if e["method"] in ("PATCH",) or e["path"] == "/crm/v3/objects/contacts"]
 
 
+def sink(name: str) -> list[dict[str, Any]]:
+    """Bodies POSTed to a mock webhook sink (alerts, approvals, otlp)."""
+    return [d["body"] for d in request("GET", f"{LLM}/_sink/{name}").body]
+
+
 def alerts() -> list[dict[str, Any]]:
-    return request("GET", f"{LLM}/_alerts").body
+    return sink("alerts")
 
 
 def wait_for(predicate, timeout: float = 20, interval: float = 0.5):
@@ -157,7 +174,7 @@ def stack_ready():
 
 @pytest.fixture(autouse=True)
 def clean_state():
-    for url in (LLM, SHEETS, HUBSPOT):
+    for url in (LLM, SHEETS, HUBSPOT, TELEGRAM):
         request("POST", f"{url}/_reset")
     res = request("POST", f"{N8N}/webhook/ops/reset", headers={"X-API-Key": API_KEY})
     assert res.status == 200, res.body
@@ -201,6 +218,7 @@ def pytest_runtest_makereport(item, call):
         _RESULTS.append({
             "test": item.name,
             "crm_target": CRM_TARGET,
+            "phase": PHASE,
             "scenario": ev.scenario if ev else item.name,
             "expected": ev.expected if ev else "",
             "actual": "; ".join(ev.actual) if ev else "",
@@ -214,4 +232,4 @@ def pytest_sessionfinish(session, exitstatus):
     if not _RESULTS:
         return
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    (RAW_DIR / f"results-{CRM_TARGET}.json").write_text(json.dumps(_RESULTS, indent=2))
+    (RAW_DIR / f"results-{PHASE}.json").write_text(json.dumps(_RESULTS, indent=2))

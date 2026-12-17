@@ -21,8 +21,8 @@ def cell(text: str) -> str:
 
 def main() -> int:
     results = []
-    for target in ("sheets", "hubspot"):
-        path = RAW / f"results-{target}.json"
+    for phase in ("sheets", "hubspot", "telegram"):
+        path = RAW / f"results-{phase}.json"
         if path.exists():
             results += [r for r in json.loads(path.read_text()) if r["outcome"] != "skipped"]
     if not results:
@@ -40,9 +40,10 @@ def main() -> int:
         f"n8n `{n8n_version}` and the fault-injection mocks.",
         "",
         f"**{passed} passed, {failed} failed** ({len(results)} checks, {total_s:.0f} s of test time). "
-        "CRM tests appear twice: once with `CRM_TARGET=sheets` and once with `CRM_TARGET=hubspot` (see the CRM column).",
+        "Three phases: everything with `CRM_TARGET=sheets`; the CRM tests again with `CRM_TARGET=hubspot`; the "
+        "Telegram approval tests with `APPROVAL_CHANNEL=telegram` (see the Phase column).",
         "",
-        "| # | Scenario | Expected | Actual | CRM | Result | Time |",
+        "| # | Scenario | Expected | Actual | Phase | Result | Time |",
         "|---|---|---|---|---|---|---|",
     ]
     for i, r in enumerate(results, 1):
@@ -50,7 +51,7 @@ def main() -> int:
         if r["outcome"] == "failed":
             actual = f"{actual} **{r['error']}**".strip()
         lines.append(f"| {i} | {cell(r['scenario'])} | {cell(r['expected'])} | {cell(actual)} | "
-                     f"{r['crm_target']} | {ICON[r['outcome']]} | {r['seconds']} s |")
+                     f"{r.get('phase', r['crm_target'])} | {ICON[r['outcome']]} | {r['seconds']} s |")
     lines += ["", "Raw results: `reports/raw/` (not committed). Source: `tests/test_acceptance.py`.", ""]
     OUT.write_text("\n".join(lines))
     print(f"{passed} passed, {failed} failed -> {OUT.relative_to(ROOT)}")
