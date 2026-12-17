@@ -1,0 +1,33 @@
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Acceptance suite (n8n + mocks, both CRM targets)
+        run: ./scripts/test.sh
+      - name: Upload acceptance report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-report
+          path: |
+            reports/acceptance.md
+            reports/raw/
+          if-no-files-found: warn
+      - name: Stop stack
+        if: always()
+        run: docker compose -p raiin --profile test down -v
