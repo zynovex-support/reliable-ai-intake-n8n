@@ -12,7 +12,7 @@ rm -f "$READY"
 
 wait_healthy() {
   i=0
-  until wget -qO- "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; do
+  until wget -qO- "http://127.0.0.1:${PORT}/healthz/readiness" >/dev/null 2>&1; do
     i=$((i + 1))
     if [ "$i" -gt 180 ]; then log "n8n did not become healthy"; return 1; fi
     sleep 1
@@ -30,11 +30,11 @@ cli() {
 
 # Secrets are only needed to render credentials; the n8n server process does not get them,
 # so workflow expressions ($env) cannot read API keys.
-SECRET_VARS="INTAKE_API_KEY LLM_PRIMARY_API_KEY LLM_FALLBACK_API_KEY SHEETS_ACCESS_TOKEN HUBSPOT_ACCESS_TOKEN"
+SECRET_VARS="INTAKE_API_KEY LLM_PRIMARY_API_KEY LLM_FALLBACK_API_KEY SHEETS_ACCESS_TOKEN HUBSPOT_ACCESS_TOKEN GOOGLE_SA_PRIVATE_KEY"
 start_n8n() {
   set --
   for v in $SECRET_VARS; do set -- "$@" -u "$v"; done
-  env "$@" n8n start
+  exec env "$@" n8n start
 }
 
 # n8n 3.x creates its encryption keys on the first `n8n start`; CLI imports need them.
@@ -54,7 +54,8 @@ cli import:credentials --input="$DATA/raiin-credentials.json" || { rm -f "$DATA/
 rm -f "$DATA/raiin-credentials.json"
 
 log "importing and publishing workflows"
-cli import:workflow --separate --input="$SRC/workflows"
+node "$SRC/bootstrap/prepare-workflows.mjs" "$SRC/workflows" "$DATA/raiin-workflows"
+cli import:workflow --separate --input="$DATA/raiin-workflows"
 # Sub-workflows first: n8n refuses to publish a workflow whose sub-workflows are unpublished.
 for name in alert errors sheets hubspot process intake replay ops; do
   id=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).id' "$SRC/workflows/$name.json")

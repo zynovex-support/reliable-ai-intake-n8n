@@ -27,4 +27,21 @@ const credentials = [
   bearer('raiinHubspotTok1', 'HubSpot private app token', env.HUBSPOT_ACCESS_TOKEN || 'not-configured'),
 ];
 
+if (env.SHEETS_AUTH === 'google_service_account') {
+  credentials.push({
+    id: 'raiinGoogleSa001',
+    name: 'Google service account',
+    type: 'googleApi',
+    data: {
+      region: 'global',
+      email: required('GOOGLE_SA_EMAIL'),
+      // .env files usually hold the PEM key on one line with literal \n sequences.
+      privateKey: required('GOOGLE_SA_PRIVATE_KEY').replace(/\\n/g, '\n'),
+      inpersonate: false,
+      httpNode: true,
+      scopes: 'https://www.googleapis.com/auth/spreadsheets',
+    },
+  });
+}
+
 process.stdout.write(JSON.stringify(credentials));

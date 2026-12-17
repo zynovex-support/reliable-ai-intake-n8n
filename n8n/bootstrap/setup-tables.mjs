@@ -10,7 +10,7 @@ for (let attempt = 1; attempt <= 30; attempt++) {
       console.log(`[raiin] data tables ready: ${await res.text()}`);
       process.exit(0);
     }
-    console.log(`[raiin] setup webhook answered ${res.status}, retrying`);
+    if (res.status !== 404 || attempt % 10 === 0) console.log(`[raiin] setup webhook answered ${res.status}, retrying`);
   } catch (error) {
     console.log(`[raiin] setup webhook not reachable yet (${error.cause?.code || error.message})`);
   }
