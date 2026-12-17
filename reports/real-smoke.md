@@ -1,6 +1,6 @@
 # Real-model smoke test
 
-Run `20261217174109` at 2026-12-17 17:41 UTC: three synthetic leads sent through the `real` profile.
+Run `20261217175143` at 2026-12-17 17:51 UTC: three synthetic leads sent through the `real` profile.
 
 - LLM: OpenAI-compatible gateway, primary model `strong`, fallback model `cheap`, `LLM_RESPONSE_FORMAT=json_schema`
 - CRM: `sheets` adapter against the mock server (no real CRM credentials in this run)
@@ -10,9 +10,9 @@ Run `20261217174109` at 2026-12-17 17:41 UTC: three synthetic leads sent through
 
 | Lead | HTTP | Time | Model | Intent | Budget | Urgency | Confidence | Needs review | CRM action | Schema check |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 200 | 3.7 s | primary | new_project | 5k_20k | high | 0.98 | false | created | valid |
-| 2 | 200 | 2.6 s | primary | support | unknown | high | 0.97 | false | created | valid |
-| 3 | 200 | 2.3 s | primary | partnership | unknown | low | 0.95 | false | created | valid |
+| 1 | 200 | 4.5 s | primary | new_project | 5k_20k | high | 0.98 | false | created | valid |
+| 2 | 200 | 2.6 s | primary | support | unknown | high | 0.96 | false | created | valid |
+| 3 | 200 | 2.4 s | primary | partnership | unknown | low | 0.95 | false | created | valid |
 
 ## Transcript
 
@@ -37,12 +37,12 @@ Message text the model received (after PII masking):
 We have 4 dental offices and our website form submissions sit in an inbox for days. We want every request classified and pushed into HubSpot with the urgent ones flagged. Budget is roughly $12k and we'd like it live before March. You can also text me at <PHONE_NUMBER>.
 ```
 
-Response (HTTP 200, 3.7 s):
+Response (HTTP 200, 4.5 s):
 
 ```json
 {
   "status": "accepted",
-  "lead_key": "f56af5c39ec0cbeb68674c947f8ecbc5e58867100d2f409d16dc6a119dcb94f8",
+  "lead_key": "b7c5f1224fff4084bb88b9420df762ea771d8b5833b752cccf2ff8fc7ada292e",
   "crm": {
     "target": "sheets",
     "action": "created",
@@ -52,7 +52,7 @@ Response (HTTP 200, 3.7 s):
     "intent": "new_project",
     "budget_band": "5k_20k",
     "urgency": "high",
-    "summary": "Multi-location dental group wants website form submissions automatically classified and sent to HubSpot, with urgent requests flagged. Estimated budget is about $12k and they want it live before March.",
+    "summary": "Multi-location dental group wants website form submissions classified and routed into HubSpot, with urgent requests flagged. Budget is about $12k and they want it live before March.",
     "confidence": 0.98
   },
   "needs_review": false,
@@ -85,7 +85,7 @@ Response (HTTP 200, 2.6 s):
 ```json
 {
   "status": "accepted",
-  "lead_key": "d31331cf723491290b4d907fcb4c4ebe6413c991d0317148763466ef7d93f899",
+  "lead_key": "bdbcc1c07bc6a79477d2f4b6ed8729ec4d624e47f71e46f31aed414b5a4e2130",
   "crm": {
     "target": "sheets",
     "action": "created",
@@ -95,8 +95,8 @@ Response (HTTP 200, 2.6 s):
     "intent": "support",
     "budget_band": "unknown",
     "urgency": "high",
-    "summary": "The lead needs urgent help fixing a broken n8n workflow involving AI output and Google Sheets. They are open to a quick paid audit and want it addressed this week.",
-    "confidence": 0.97
+    "summary": "The lead needs urgent help fixing a broken n8n workflow involving AI output and Google Sheets. They are open to a paid quick audit and want it addressed this week.",
+    "confidence": 0.96
   },
   "needs_review": false,
   "model_slot": "primary"
@@ -123,12 +123,12 @@ Message text the model received (after PII masking):
 Hi, I'm a freelance automation developer looking for subcontracting work on n8n and Make projects. Portfolio available on request. My email is <EMAIL_ADDRESS>.
 ```
 
-Response (HTTP 200, 2.3 s):
+Response (HTTP 200, 2.4 s):
 
 ```json
 {
   "status": "accepted",
-  "lead_key": "4da2710b714341801931f4944866a406082549f5d0c8f039a939374c124a2208",
+  "lead_key": "c03400084b3af01d6213959d50cdb7467d17f085516e33f7603bef0642acc473",
   "crm": {
     "target": "sheets",
     "action": "created",

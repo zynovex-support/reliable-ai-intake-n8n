@@ -70,4 +70,12 @@ wait_healthy
 node "$SRC/bootstrap/setup-tables.mjs"
 echo ready >"$READY"
 log "ready"
+# A signal interrupts `wait`; keep waiting so n8n can finish in-flight executions before we exit.
+set +e
 wait "$pid"
+rc=$?
+while kill -0 "$pid" 2>/dev/null; do
+  wait "$pid"
+  rc=$?
+done
+exit "$rc"

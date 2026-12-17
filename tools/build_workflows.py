@@ -355,7 +355,7 @@ def intake() -> Workflow:
                               "message: 'Your request was received and will be processed shortly.' }) }}",
               }, (11, 0.3))
     dt_update(wf, "Queue crashed lead", "raiin_dlq", [
-        ("lead_key", "eq", "={{ $('Claim lead key').first().json.lead_key }}"), ("status", "eq", "open"),
+        ("lead_key", "eq", "={{ $('Claim lead key').first().json.lead_key }}"), ("status", "neq", "resolved"),
     ], {
         "lead_key": "={{ $('Claim lead key').first().json.lead_key }}", "stage": "internal",
         "reason": "={{ $('Mark crashed lead queued').first().json.last_error }}", "attempts": "={{ 1 }}",
@@ -421,7 +421,7 @@ def process() -> Workflow:
     }, (2, 0))
     if_node(wf, "Already written?", P + ".status === 'done'", (3, 0))
     dt_update(wf, "Resolve DLQ (already done)", "raiin_dlq",
-              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "eq", "open")],
+              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "neq", "resolved")],
               {"status": "resolved", "resolved_at": NOW}, (4, -1), alwaysOutputData=True)
     set_node(wf, "Return stored result", {
         "response_code": ("number", "={{ " + P + ".response_code }}"),
@@ -484,7 +484,7 @@ def process() -> Workflow:
         "attempts": "={{ " + P + ".attempts }}", "last_error": "",
     }, (19, -0.6))
     dt_update(wf, "Resolve DLQ", "raiin_dlq",
-              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "eq", "open")],
+              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "neq", "resolved")],
               {"status": "resolved", "resolved_at": NOW}, (20, -0.6), alwaysOutputData=True)
     set_node(wf, "Return result", {
         "response_code": ("number", "={{ 200 }}"),
@@ -498,7 +498,7 @@ def process() -> Workflow:
         "opened_at": "={{ Date.now() }}",
     }, (21, 1.6), op="upsert")
     dt_update(wf, "Upsert DLQ entry", "raiin_dlq",
-              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "eq", "open")], {
+              [("lead_key", "eq", "={{ " + P + ".lead_key }}"), ("status", "neq", "resolved")], {
                   "lead_key": "={{ " + P + ".lead_key }}", "stage": "={{ " + F + ".stage }}",
                   "reason": "={{ " + F + ".reason }}", "attempts": "={{ " + P + ".attempts }}", "status": "open",
               }, (22, 2.2), op="upsert")
@@ -726,27 +726,35 @@ def replay() -> Workflow:
     B = "$('Replay webhook').first().json.body"
     sticky(wf, "About", "## Replay the dead-letter queue\n`POST /webhook/dlq/replay` with optional "
            "`{\"lead_key\": \"...\", \"limit\": 20}`. Each open entry is re-run through *Process lead*, which is "
-           "idempotent: a stored extraction is reused and a lead that is already written is only marked resolved.",
+           "idempotent: a stored extraction is reused and a lead that is already written is only marked resolved. "
+           "Each entry is claimed (open -> replaying) first, so overlapping replays skip it.",
            (0, -2), width=560, height=170)
     webhook(wf, "Replay webhook", "POST", "dlq/replay", (0, 0))
     dt_get(wf, "Open DLQ entries", "raiin_dlq", [("status", "eq", "open")], (1, 0), limit="all",
            alwaysOutputData=True)
     wf.add("Select entries", "n8n-nodes-base.filter", 2.2, {
         "conditions": conditions("!!$json.lead_key && (!(" + B + " || {}).lead_key || $json.lead_key === "
-                                 + B + ".lead_key) && $itemIndex < Number((" + B + " || {}).limit || 50)",
-                                 "replay-select"),
+                                 + B + ".lead_key)", "replay-select"),
         "looseTypeValidation": True, "options": {},
     }, (2, 0), alwaysOutputData=True)
-    if_node(wf, "Anything to replay?", "!!$json.lead_key", (3, 0))
-    execute(wf, "Replay lead", "process", (4, -0.5), mode="each", onError="continueRegularOutput")
+    wf.add("Limit batch", "n8n-nodes-base.limit", 1, {
+        "maxItems": "={{ Number((" + B + " || {}).limit || 50) }}",
+    }, (3, 0))
+    # Compare-and-set: only the replay that flips open -> replaying processes the entry,
+    # so overlapping replay calls cannot process the same lead twice.
+    dt_update(wf, "Claim entry", "raiin_dlq", [("id", "eq", "={{ $json.id }}"), ("status", "eq", "open")],
+              {"status": "replaying"}, (4, 0), alwaysOutputData=True)
+    if_node(wf, "Anything to replay?", "!!$json.lead_key", (5, 0))
+    execute(wf, "Replay lead", "process", (6, -0.5), mode="each", onError="continueRegularOutput")
     wf.add("Collect results", "n8n-nodes-base.aggregate", 1, {
         "aggregate": "aggregateAllItemData", "destinationFieldName": "results", "options": {},
-    }, (5, -0.5))
+    }, (7, -0.5))
     respond(wf, "Respond replay summary", 200, "={{ { replayed: $json.results.length, results: "
             "$json.results.map(r => ({ lead_key: r.response?.lead_key, status: r.response?.status || 'error', "
-            "error: r.error })) } }}", (6, -0.5))
-    respond(wf, "Respond nothing to replay", 200, "={{ { replayed: 0, results: [] } }}", (4, 0.8))
-    wf.chain("Replay webhook", "Open DLQ entries", "Select entries", "Anything to replay?")
+            "error: r.error })) } }}", (8, -0.5))
+    respond(wf, "Respond nothing to replay", 200, "={{ { replayed: 0, results: [] } }}", (6, 0.8))
+    wf.chain("Replay webhook", "Open DLQ entries", "Select entries", "Limit batch", "Claim entry",
+             "Anything to replay?")
     wf.link("Anything to replay?", "Replay lead", 0)
     wf.link("Anything to replay?", "Respond nothing to replay", 1)
     wf.chain("Replay lead", "Collect results", "Respond replay summary")

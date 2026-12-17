@@ -815,8 +815,8 @@
             },
             {
               "keyName": "status",
-              "condition": "eq",
-              "keyValue": "open"
+              "condition": "neq",
+              "keyValue": "resolved"
             }
           ]
         },

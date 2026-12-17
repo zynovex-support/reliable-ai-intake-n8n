@@ -17,6 +17,8 @@ x-n8n: &n8n
     retries: 60
     start_period: 30s
   restart: unless-stopped
+  # Let in-flight executions (LLM retry loop + CRM write) finish on stop/redeploy.
+  stop_grace_period: 120s
 
 x-n8n-env: &n8n-env
   GENERIC_TIMEZONE: UTC
@@ -29,6 +31,7 @@ x-n8n-env: &n8n-env
   N8N_RUNNERS_ENABLED: "true"
   EXECUTIONS_DATA_PRUNE: "true"
   EXECUTIONS_DATA_MAX_AGE: "168"
+  N8N_GRACEFUL_SHUTDOWN_TIMEOUT: "110"
 
 services:
   mocks:

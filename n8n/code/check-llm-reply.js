@@ -11,6 +11,7 @@ const cfg = {
   backoffMax: num($env.LLM_BACKOFF_MAX_SECONDS, 8),
   retryAfterCap: num($env.LLM_RETRY_AFTER_CAP_SECONDS, 20),
   deadline: num($env.LLM_DEADLINE_SECONDS, 60),
+  timeout: num($env.LLM_TIMEOUT_MS, 30000) / 1000,
 };
 
 const ENUMS = {
@@ -120,7 +121,8 @@ if (kind !== 'ok') {
     decision = 'give_up';
     reason = 'all model attempts failed';
   }
-  if (decision === 'retry' && Date.now() + delay * 1000 - state.started_at > cfg.deadline * 1000) {
+  // The next call must be able to finish (wait + full timeout) inside the deadline.
+  if (decision === 'retry' && Date.now() + (delay + cfg.timeout) * 1000 - state.started_at > cfg.deadline * 1000) {
     decision = 'give_up';
     reason = `deadline of ${cfg.deadline}s reached`;
   }

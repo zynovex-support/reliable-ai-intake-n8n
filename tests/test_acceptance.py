@@ -406,6 +406,37 @@ def test_dlq_replay_writes_exactly_once(evidence):
 
 
 @not_crm_phase
+def test_overlapping_replays_process_once(evidence):
+    """Two replay calls at the same moment for the same queued lead
+    Expected: the DLQ entry is claimed once; exactly one CRM record
+    """
+    fail_crm_write()
+    assert submit(lead()).status == 202
+    crm_script()
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: replay(), range(2)))
+    counts = sorted(r.body["replayed"] for r in results)
+    evidence.note(f"replayed counts {counts}; CRM records {len(crm_records())}; CRM writes {len(crm_writes())}")
+    assert counts == [0, 1]
+    assert len(crm_records()) == 1 and len(crm_writes()) == 1
+
+
+@not_crm_phase
+def test_targeted_replay_ignores_queue_position(evidence):
+    """Replay one specific lead_key with limit 1 while another entry is older in the queue
+    Expected: exactly that lead is replayed; the older entry stays open
+    """
+    llm_script(default={"type": "status", "status": 503})
+    first = submit(lead(email="older@example.com"))
+    second = submit(lead(email="target@example.com"))
+    llm_script()
+    res = replay({"lead_key": second.body["lead_key"], "limit": 1})
+    evidence.note(f"replayed {res.body['replayed']}; open DLQ entries left {len(open_dlq())}")
+    assert res.body["replayed"] == 1 and res.body["results"][0]["lead_key"] == second.body["lead_key"]
+    assert [d["lead_key"] for d in open_dlq()] == [first.body["lead_key"]]
+
+
+@not_crm_phase
 def test_replay_after_llm_outage(evidence):
     """LLM outage queues a lead; replay after recovery
     Expected: the replay calls the LLM again and writes one record

@@ -9,7 +9,7 @@ reproduced by a fault-injection test suite.
 
 > Independent demo project, not client work. All data is synthetic.
 
-**Proof:** [acceptance report](reports/acceptance.md) (37 automated checks, both CRM targets) ·
+**Proof:** [acceptance report](reports/acceptance.md) (39 automated checks, both CRM targets) ·
 [real-model smoke test](reports/real-smoke.md) (3 synthetic leads through a real OpenAI-compatible
 gateway) · [research notes](docs/research-notes.md) (what n8n 3.6.6 can and cannot do, and why the
 design looks like this).
@@ -33,7 +33,8 @@ twice, or the CRM times out after it already saved the row?
   re-validated in the workflow. Name, email and company come from the form, never from the model.
 - **Bounded retries and fallback.** Empty, non-JSON or schema-invalid output and 5xx/timeouts are
   retried with exponential backoff; **429 waits for `Retry-After`** (capped). After 3 primary
-  attempts the fallback model gets 2 more. A 60 s deadline caps the total.
+  attempts the fallback model gets 2 more. A 60 s deadline caps the model step: a retry is only
+  scheduled if its wait plus a full request timeout still fits.
 - **Circuit breaker.** After 3 consecutive leads fail at the model, new leads skip the model and go
   straight to the dead-letter queue for 5 minutes, instead of hammering a broken API.
 - **Idempotency.** `Idempotency-Key` header, or a hash of the normalised payload. A duplicate gets
@@ -41,7 +42,8 @@ twice, or the CRM times out after it already saved the row?
   also under concurrent requests.
 - **Nothing lost.** Any failure after acceptance lands in a dead-letter queue (n8n Data Table) with
   stage, reason and attempt count, raises an alert (Data Table record + optional webhook), and the
-  caller gets `202 queued`. A replay endpoint reprocesses the queue idempotently.
+  caller gets `202 queued`. A replay endpoint reprocesses the queue idempotently; each entry is
+  claimed (`open` → `replaying`) before processing, so overlapping replay calls cannot double-process it.
 - **Switchable CRM.** `CRM_TARGET=sheets` (header check, dedupe by email, append) or
   `CRM_TARGET=hubspot` (search by email, update or create, 409 and 429 handled). Both neutralise
   spreadsheet formulas (`=`, `+`, `-`, `@` get a leading `'`).
@@ -114,6 +116,7 @@ request, so the tests assert on what the model actually received and what the CR
 | Circuit breaker | after 3 failed leads, the next 2 go to the DLQ with **0** model calls; resets after a success |
 | CRM write fails | 202, DLQ entry (stage `crm`), alert record and alert webhook, error-workflow alert |
 | DLQ replay | exactly one record after two replays; no second model call; original request then returns 200 |
+| Two replay calls at the same time; targeted replay with `limit: 1` | entry claimed once, one record / the named lead is replayed regardless of queue position |
 | Sheets: lost response after a successful append | no automatic re-append; replay finds the email, still one row |
 | Sheets: header changed by a person / email already listed | refuses to write (DLQ) / no duplicate row |
 | HubSpot: existing contact / 409 race / 429 | update instead of create / 409 becomes an update of the existing ID / waits for `Retry-After` |
@@ -246,16 +249,19 @@ HUBSPOT_ACCESS_TOKEN=pat-...
 - It **can** guarantee that an accepted lead is either written once or sits in the DLQ with a reason
   and an alert. It **cannot** recover a lead if n8n itself is killed mid-execution: that lead stays
   `processing` in `raiin_leads` (duplicates get 409), the Error Workflow does not fire, and the
-  replay endpoint does not pick it up yet (it only reads the DLQ). Sweeping stale `processing` rows
-  into the DLQ is planned.
+  replay endpoint does not pick it up yet (it only reads open DLQ entries). Sweeping stale
+  `processing`/`replaying` rows back into the DLQ is planned.
 - Prompt-injection detection is **pattern-based** (five regex rules). It catches common phrasing,
   not every attack; the real protection is that the model has no tools and its output is
   schema-checked. n8n's LLM-based jailbreak check can be added at the cost of a second model call.
 - PII masking is regex-based (n8n Guardrails patterns). It covers emails, phone numbers, card
   numbers, IBANs, US SSNs, IP addresses and crypto addresses; it does not detect names or postal
   addresses in free text.
-- The webhook answers synchronously. A lead that needs the full retry budget can take up to the
-  60 s deadline before the caller gets 200 or 202.
+- The webhook answers synchronously. The model step is bounded by `LLM_DEADLINE_SECONDS` (60 s);
+  CRM retries can add up to about 40 s more in the worst case (HubSpot `Retry-After` waits, Sheets
+  read retries). Give your reverse proxy a 120 s timeout, or lower the deadline.
+- Stopping the container waits up to 120 s for running executions to finish. A hard kill (OOM,
+  power loss) mid-execution can still leave a lead in `processing` or a DLQ entry in `replaying`.
 - One lead per request; no batch import. The Sheets adapter dedupes by email and never updates an
   existing row (it reports `exists`); HubSpot updates the existing contact.
 - Tested with SQLite and n8n's default regular mode on a single instance; queue mode with several
