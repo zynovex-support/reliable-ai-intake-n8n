@@ -119,6 +119,11 @@ services:
       LLM_FALLBACK_ATTEMPTS: ${LLM_FALLBACK_ATTEMPTS:-2}
       APPROVAL_MODE: ${APPROVAL_MODE:-on}
       RAIIN_ALLOW_RESET: ${RAIIN_ALLOW_RESET:-false}
+      # Shell overrides for `make real-hubspot-smoke`; otherwise the values from .env.
+      CRM_TARGET: ${CRM_TARGET:-sheets}
+      HUBSPOT_ACCESS_TOKEN: ${HUBSPOT_ACCESS_TOKEN:-}
+      HUBSPOT_BASE_URL: ${HUBSPOT_BASE_URL:-https://api.hubapi.com}
+      HUBSPOT_PROPERTY_MODE: ${HUBSPOT_PROPERTY_MODE:-custom}
     volumes:
       - ./n8n:/raiin:ro
       - n8n_real_data:/home/node/.n8n

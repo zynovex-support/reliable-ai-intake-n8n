@@ -18,7 +18,8 @@ https://github.com/user-attachments/assets/ef22821b-dd32-4240-8d55-f2c047c6ecfa
 | [Acceptance report](reports/acceptance.md) | **59 of 59** fault-injection checks pass from a clean stack (Sheets, HubSpot, Telegram approvals) |
 | [Evaluation on real models](reports/evaluation.md) | 46 labelled synthetic leads: intent accuracy **100 %** (larger model) / **96 %** (small model, ~1/7 of the cost); 4/4 injection attempts blocked; CI gate on accuracy |
 | [Trace screenshot](docs/trace-lead-fallback.png) | one trace per lead with model, calls, fallback flag, latency, tokens and cost |
-| [Real-model smoke test](reports/real-smoke.md) | 3 leads through a real OpenAI-compatible gateway, schema-valid |
+| [Real integrations](reports/real-integrations.md) | real model + **real Google Sheets** (6/6: write, duplicate, same email, formula injection, header changed -> DLQ -> replay) and **real HubSpot** (4/4); results read back from each API |
+| [Real-model smoke test](reports/real-smoke.md) | 3 leads through a real OpenAI-compatible gateway into the real Google Sheet, schema-valid |
 | [Case study](docs/case-study.md) · [research notes](docs/research-notes.md) · [demo script](docs/demo-script.md) | failure modes, design, n8n 3.6.6 findings, 90-second walkthrough |
 
 ## The problem
@@ -264,8 +265,11 @@ private DNS), set `LLM_EXTRA_HOST=name:ip`.
 
 ### CRM target
 
-`CRM_TARGET=sheets` or `CRM_TARGET=hubspot`, then restart (`make real-up`). Both adapters were tested
-only against the mocks in this repo; they have not been run against a live Google or HubSpot account.
+`CRM_TARGET=sheets` or `CRM_TARGET=hubspot`, then restart (`make real-up`). Both adapters pass the
+fault-injection suite against the mocks and the key scenarios against live accounts
+([real integrations report](reports/real-integrations.md)): `make real-sheets-check
+GOOGLE_SA_KEY_FILE=...` and `make real-hubspot-smoke HUBSPOT_ENV_FILE=...` (a file with
+`HUBSPOT_TOKEN=`). Both scripts reset their demo data first, so point them at demo accounts only.
 
 **Google Sheets.** Create a Google Cloud project, enable the Sheets API, create a service account
 and a JSON key, and share the spreadsheet with the service account's email as Editor. Then:
@@ -285,9 +289,13 @@ or must start with exactly: `Lead Key | Received At | Name | Email | Company | P
 Budget Band | Urgency | Summary | Confidence | Needs Review`.
 
 **HubSpot.** Create a private app with `crm.objects.contacts.read` and `crm.objects.contacts.write`
-and add these custom contact properties (single-line text is enough): `raiin_lead_id`,
+and either add these custom contact properties (single-line text is enough): `raiin_lead_id`,
 `raiin_intent`, `raiin_budget_band`, `raiin_urgency`, `raiin_summary`, `raiin_confidence`,
-`raiin_needs_review`. HubSpot rejects unknown properties, and so does the mock.
+`raiin_needs_review` (`HUBSPOT_PROPERTY_MODE=custom`, the default; `make real-hubspot-smoke` creates
+them when the token has `crm.schemas.contacts.write`), or set `HUBSPOT_PROPERTY_MODE=standard` to put
+the extraction into the default `message` property, tagged `[raiin] lead <key>`. HubSpot rejects
+unknown properties, and so does the mock. The live run used `standard` mode (the demo token had no
+schema-write scope).
 
 ```dotenv
 CRM_TARGET=hubspot
@@ -359,8 +367,10 @@ Jaeger marks the trace incomplete because the parent span is missing.
   CRM retries can add up to about 40 s more. Give your reverse proxy a 120 s timeout.
 - Approval timeouts are accurate to about a minute (n8n checks wait deadlines every 60 s), and an
   answer sent in the first second after the request can get 409 (retry).
-- The CRM adapters and the Telegram channel were tested against faithful mocks, not live Google,
-  HubSpot or Telegram accounts. The evaluation set is synthetic and small; treat the accuracy numbers
+- The CRM adapters were run against live Google Sheets (service account) and HubSpot (free account,
+  `standard` property mode) for the key scenarios; the failure modes (429, 409 races, 5xx, lost
+  responses) are only exercised against the mocks. The Telegram approval channel is tested against a
+  mock Bot API; a live approval needs the n8n `WEBHOOK_URL` to be reachable from the reviewer's phone. The evaluation set is synthetic and small; treat the accuracy numbers
   as a regression signal, not a benchmark.
 - One lead per request; no batch import. The Sheets adapter dedupes by email and never updates an
   existing row (it reports `exists`); HubSpot updates the existing contact.

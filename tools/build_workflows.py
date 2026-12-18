@@ -725,10 +725,16 @@ def crm_hubspot() -> Workflow:
            "create waits for `Retry-After` (max 10 s, 3 times). Search and update are retried on failure.",
            (0, -2), width=560, height=170)
     trigger(wf, "Start", (0, 0))
+    # HUBSPOT_PROPERTY_MODE=custom writes raiin_* custom contact properties (needs them created once);
+    # "standard" puts the extraction into the default "message" property, for tokens that cannot
+    # create properties. Both tag the contact with the lead key.
     props = ("((r) => ({ email: r.email, firstname: r.first_name, lastname: r.last_name, company: r.company, "
-             "phone: r.phone, raiin_lead_id: r.lead_key, raiin_intent: r.intent, raiin_budget_band: r.budget_band, "
+             "phone: r.phone, ...($env.HUBSPOT_PROPERTY_MODE === 'standard' ? { message: '[raiin] lead ' + "
+             "r.lead_key + '\\nintent: ' + r.intent + ', budget band: ' + r.budget_band + ', urgency: ' + r.urgency + "
+             "', confidence: ' + r.confidence + ', needs review: ' + r.needs_review + '\\n' + r.summary } : "
+             "{ raiin_lead_id: r.lead_key, raiin_intent: r.intent, raiin_budget_band: r.budget_band, "
              "raiin_urgency: r.urgency, raiin_summary: r.summary, raiin_confidence: String(r.confidence), "
-             "raiin_needs_review: String(r.needs_review) }))($json)")
+             "raiin_needs_review: String(r.needs_review) }) }))($json)")
     set_node(wf, "HubSpot settings", {
         "base": ("string", "={{ ($env.HUBSPOT_BASE_URL || 'https://api.hubapi.com').replace(/\\/+$/, '') }}"),
         "email": ("string", "={{ $json.email }}"),
@@ -928,8 +934,10 @@ def approval() -> Workflow:
     wf.add("Ask in Telegram", "n8n-nodes-base.telegram", 1.2, {
         "resource": "message", "operation": "sendAndWait",
         "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "message": "={{ " + S + ".title }}\n\n{{ Object.entries(" + S + ".details || {}).map(([k, v]) => k + ': ' + v)"
-                   ".join('\\n') }}",
+        # Telegram parses this as (legacy) Markdown: escape the characters that would start entities.
+        "message": "={{ [$env.APPROVAL_MESSAGE_HEADER || 'Reliable AI Intake - approval request', '', " + S + ".title, '', "
+                   "...Object.entries(" + S + ".details || {}).map(([k, v]) => k + ': ' + v)]"
+                   ".map(line => String(line).replace(/([_*`\\[])/g, '\\\\$1')).join('\\n') }}",
         "responseType": "approval",
         "approvalOptions": {"values": {"approvalType": "double", "approveLabel": "Approve",
                                        "disapproveLabel": "Decline"}},

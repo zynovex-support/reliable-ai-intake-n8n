@@ -57,7 +57,7 @@
             {
               "id": "b2733f00-c96a-5172-af1d-ebc33b73fded",
               "name": "properties",
-              "value": "={{ ((r) => ({ email: r.email, firstname: r.first_name, lastname: r.last_name, company: r.company, phone: r.phone, raiin_lead_id: r.lead_key, raiin_intent: r.intent, raiin_budget_band: r.budget_band, raiin_urgency: r.urgency, raiin_summary: r.summary, raiin_confidence: String(r.confidence), raiin_needs_review: String(r.needs_review) }))($json) }}",
+              "value": "={{ ((r) => ({ email: r.email, firstname: r.first_name, lastname: r.last_name, company: r.company, phone: r.phone, ...($env.HUBSPOT_PROPERTY_MODE === 'standard' ? { message: '[raiin] lead ' + r.lead_key + '\\nintent: ' + r.intent + ', budget band: ' + r.budget_band + ', urgency: ' + r.urgency + ', confidence: ' + r.confidence + ', needs review: ' + r.needs_review + '\\n' + r.summary } : { raiin_lead_id: r.lead_key, raiin_intent: r.intent, raiin_budget_band: r.budget_band, raiin_urgency: r.urgency, raiin_summary: r.summary, raiin_confidence: String(r.confidence), raiin_needs_review: String(r.needs_review) }) }))($json) }}",
               "type": "object"
             }
           ]

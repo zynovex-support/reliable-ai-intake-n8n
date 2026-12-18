@@ -104,6 +104,9 @@ def main() -> int:
     with urllib.request.urlopen(req, timeout=30) as res:
         masked = {r["lead_key"]: json.loads(r["payload"])["masked_message"] for r in json.load(res)["rows"]}
 
+    target = env.get("CRM_TARGET", "sheets")
+    crm_base = env.get("SHEETS_BASE_URL" if target == "sheets" else "HUBSPOT_BASE_URL", "")
+    crm_name = "Google Sheets" if target == "sheets" else "HubSpot"
     lines = [
         "# Real-model smoke test",
         "",
@@ -113,7 +116,7 @@ def main() -> int:
         f"- LLM: OpenAI-compatible gateway, primary model `{env.get('LLM_PRIMARY_MODEL', '?')}`, fallback model "
         f"`{env.get('LLM_FALLBACK_MODEL', '?')}`, `LLM_RESPONSE_FORMAT={env.get('LLM_RESPONSE_FORMAT', 'json_schema')}`",
         f"- CRM: `{env.get('CRM_TARGET', 'sheets')}` adapter against "
-        f"{'the mock server (no real CRM credentials in this run)' if 'mocks:' in env.get('SHEETS_BASE_URL', '') + env.get('HUBSPOT_BASE_URL', '') else 'the real API'}",
+        f"{'the mock server (no real CRM credentials in this run)' if 'mocks:' in crm_base else 'the real ' + crm_name + ' API'}",
         "- Keys and endpoint hostnames are not recorded. Leads are made up. Each request carries a fresh "
         "`Idempotency-Key`, so every lead makes a real model call even when the script is run again "
         "(the CRM adapter then reports `exists` for an email it already holds).",

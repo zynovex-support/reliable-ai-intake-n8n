@@ -371,7 +371,7 @@
         "resource": "message",
         "operation": "sendAndWait",
         "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "message": "={{ $('Start').first().json.title }}\n\n{{ Object.entries($('Start').first().json.details || {}).map(([k, v]) => k + ': ' + v).join('\\n') }}",
+        "message": "={{ [$env.APPROVAL_MESSAGE_HEADER || 'Reliable AI Intake - approval request', '', $('Start').first().json.title, '', ...Object.entries($('Start').first().json.details || {}).map(([k, v]) => k + ': ' + v)].map(line => String(line).replace(/([_*`\\[])/g, '\\\\$1')).join('\\n') }}",
         "responseType": "approval",
         "approvalOptions": {
           "values": {

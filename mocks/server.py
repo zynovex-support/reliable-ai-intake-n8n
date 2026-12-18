@@ -339,7 +339,7 @@ class SheetsMock(Mock):
 
 
 HUBSPOT_PROPERTIES = {
-    "email", "firstname", "lastname", "company", "phone", "lifecyclestage",
+    "email", "firstname", "lastname", "company", "phone", "lifecyclestage", "message",
     "raiin_lead_id", "raiin_intent", "raiin_budget_band", "raiin_urgency",
     "raiin_summary", "raiin_confidence", "raiin_needs_review",
 }
@@ -379,6 +379,10 @@ class HubSpotMock(Mock):
             op = "create"
         elif method == "PATCH" and re.fullmatch(r"/crm/v3/objects/contacts/\d+", path):
             op = "update"
+        elif method == "DELETE" and re.fullmatch(r"/crm/v3/objects/contacts/\d+", path):
+            op = "archive"
+        elif path.startswith("/crm/v3/properties/contacts"):
+            op = "property"
         else:
             self.error(h, 404, f"Unknown route {method} {path}", "OBJECT_NOT_FOUND")
             return
@@ -395,6 +399,24 @@ class HubSpotMock(Mock):
                 return
         with LOCK:
             getattr(self, op)(h, path, body if isinstance(body, dict) else {})
+
+    def archive(self, h, path, body):
+        self.contacts.pop(path.rsplit("/", 1)[1], None)
+        h.send_response(204)
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        h.entry["status"] = 204
+
+    def property(self, h, path, body):
+        name = path.rsplit("/", 1)[1]
+        if name != "contacts":  # GET /crm/v3/properties/contacts/<name>
+            if name in HUBSPOT_PROPERTIES:
+                h.send_json(200, {"name": name, "type": "string"})
+            else:
+                self.error(h, 404, f"Unable to find property {name}", "OBJECT_NOT_FOUND")
+            return
+        HUBSPOT_PROPERTIES.add(body.get("name", ""))
+        h.send_json(201, {"name": body.get("name"), "type": body.get("type")})
 
     def search(self, h, path, body):
         email = None
@@ -572,6 +594,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PATCH(self):
         self._dispatch("PATCH")
+
+    def do_DELETE(self):
+        self._dispatch("DELETE")
+
+    def do_PUT(self):
+        self._dispatch("PUT")
 
 
 def serve(mock: Mock, port: int) -> ThreadingHTTPServer:
