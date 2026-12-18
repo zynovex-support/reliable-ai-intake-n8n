@@ -9,6 +9,10 @@ killed mid-run. Big or uncertain leads wait for a human. Every failure mode is a
 
 > Independent demo project, not client work. All data is synthetic.
 
+https://github.com/user-attachments/assets/ef22821b-dd32-4240-8d55-f2c047c6ecfa
+
+*98-second screen recording of the real stack (deterministic mock LLM and CRM for fault injection): a normal lead, a duplicate, a blocked prompt injection, an LLM outage with fallback, a human approval, a CRM outage replayed from the dead-letter queue, and the lead's trace in Jaeger.*
+
 | Proof | Result |
 |---|---|
 | [Acceptance report](reports/acceptance.md) | **59 of 59** fault-injection checks pass from a clean stack (Sheets, HubSpot, Telegram approvals) |
