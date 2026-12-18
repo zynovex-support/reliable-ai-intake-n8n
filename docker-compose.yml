@@ -10,7 +10,9 @@ x-n8n: &n8n
   volumes:
     - ./n8n:/raiin:ro
   ports:
-    - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
+    # 127.0.0.1 by default. Set N8N_BIND_ADDRESS to a LAN address only for a temporary test (for example
+    # a phone on the same Wi-Fi opening approval links); never 0.0.0.0 on a host with a public interface.
+    - "${N8N_BIND_ADDRESS:-127.0.0.1}:${N8N_HOST_PORT:-5678}:5678"
   healthcheck:
     test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz/readiness >/dev/null 2>&1 && grep -q ready /tmp/raiin-ready"]
     interval: 5s

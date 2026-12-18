@@ -43,3 +43,29 @@ Final contents read back from HubSpot (synthetic data):
 |---|---|---|---|---|
 | Ana Silva | ana.silva@example.com | Silva Physiotherapy | +1 555 010 0142 | new_project |
 | '=HYPERLINK("http://evil.example","click") | formula.test@example.com | '-2+3+cmd¦' /C calc'!A0 | +1 555 010 0177 | new_project |
+
+## Telegram approval (run 2026-12-18 04:08-04:09 UTC)
+
+Real model, real Telegram Bot API, real Google Sheet. A high-value synthetic lead (stated budget about
+$80k) was submitted through the intake webhook; n8n's Telegram Send-and-Wait posted an approval
+message to the reviewer's chat, and the reviewer pressed **Approve** on a phone. Bot token, chat ID,
+spreadsheet ID and hosts are not recorded.
+
+| Step | Result |
+|---|---|
+| Intake response | HTTP 202 `pending_approval`; extraction `new_project`, `over_50k`, `high`, confidence 0.98 (model `strong`, 1 call) |
+| Approval message | delivered (Telegram call succeeded, no delivery error, execution waiting); first line `[DEMO] Reliable AI Intake — approval request, synthetic data`, buttons Approve / Decline |
+| Requested at | 2026-12-18T04:08:51Z |
+| Responded at (`raiin_approvals.responded_at`) | 2026-12-18T04:09:25Z, decision `approve`, channel `telegram` |
+| Approver identity | `telegram` (button links carry no user identity; n8n's Slack/Telegram "Advanced Interactivity" mode records the user but needs a public HTTPS URL) |
+| CRM write | one run of the Google Sheets adapter; the sheet holds the Fernhill Logistics row exactly once |
+| Lead status | `done`, `approved_at` 2026-12-18T04:09:25Z |
+
+Row read back from the Google Sheets API:
+
+| Name | Email | Company | Intent | Budget Band | Urgency | Confidence | Needs Review |
+|---|---|---|---|---|---|---|---|
+| Priya Raman | priya.raman@example.org | Fernhill Logistics | new_project | over_50k | high | 0.98 | no |
+
+The approval links pointed at the n8n host on the local network (`WEBHOOK_URL` on a LAN address, the
+phone on the same Wi-Fi) for the duration of this test; n8n is bound to 127.0.0.1 again afterwards.

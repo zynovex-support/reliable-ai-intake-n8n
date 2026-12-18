@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/ef22821b-dd32-4240-8d55-f2c047c6ecfa
 | [Acceptance report](reports/acceptance.md) | **59 of 59** fault-injection checks pass from a clean stack (Sheets, HubSpot, Telegram approvals) |
 | [Evaluation on real models](reports/evaluation.md) | 46 labelled synthetic leads: intent accuracy **100 %** (larger model) / **96 %** (small model, ~1/7 of the cost); 4/4 injection attempts blocked; CI gate on accuracy |
 | [Trace screenshot](docs/trace-lead-fallback.png) | one trace per lead with model, calls, fallback flag, latency, tokens and cost |
-| [Real integrations](reports/real-integrations.md) | real model + **real Google Sheets** (6/6: write, duplicate, same email, formula injection, header changed -> DLQ -> replay) and **real HubSpot** (4/4); results read back from each API |
+| [Real integrations](reports/real-integrations.md) | real model + **real Google Sheets** (6/6: write, duplicate, same email, formula injection, header changed -> DLQ -> replay) and **real HubSpot** (4/4); a **real Telegram approval** pressed on a phone wrote the lead exactly once; results read back from each API |
 | [Real-model smoke test](reports/real-smoke.md) | 3 leads through a real OpenAI-compatible gateway into the real Google Sheet, schema-valid |
 | [Case study](docs/case-study.md) · [research notes](docs/research-notes.md) · [demo script](docs/demo-script.md) | failure modes, design, n8n 3.6.6 findings, 90-second walkthrough |
 
@@ -369,8 +369,10 @@ Jaeger marks the trace incomplete because the parent span is missing.
   answer sent in the first second after the request can get 409 (retry).
 - The CRM adapters were run against live Google Sheets (service account) and HubSpot (free account,
   `standard` property mode) for the key scenarios; the failure modes (429, 409 races, 5xx, lost
-  responses) are only exercised against the mocks. The Telegram approval channel is tested against a
-  mock Bot API; a live approval needs the n8n `WEBHOOK_URL` to be reachable from the reviewer's phone. The evaluation set is synthetic and small; treat the accuracy numbers
+  responses) are only exercised against the mocks. The Telegram approval channel passed one live
+  end-to-end approval (message, button press on a phone, one sheet row) and the mock-Bot-API tests;
+  the approval link mode records no Telegram user identity, and the reviewer's phone must reach the
+  n8n `WEBHOOK_URL`. The evaluation set is synthetic and small; treat the accuracy numbers
   as a regression signal, not a benchmark.
 - One lead per request; no batch import. The Sheets adapter dedupes by email and never updates an
   existing row (it reports `exists`); HubSpot updates the existing contact.
